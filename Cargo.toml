@@ -19,6 +19,8 @@ anyhow = "1.0"
 axum = { version = "0.8", features = ["json", "macros"] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+dirs = "6.0"
 futures-util = "0.3"
 hex = "0.4"
 mime_guess = "2"
@@ -38,8 +40,6 @@ url = "2.5"
 uuid = { version = "1.16", features = ["v4", "serde"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-clap = { version = "4.5", features = ["derive"] }
-dirs = "6.0"
 open = "5.3"
 rfd = "0.15"
 tao = "0.38"

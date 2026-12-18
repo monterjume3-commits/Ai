@@ -2926,6 +2926,7 @@ dependencies = [
  "dirs 6.0.0",
  "futures-util",
  "hex",
+ "jni",
  "mime_guess",
  "open",
  "rand 0.9.5",

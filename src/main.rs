@@ -13,18 +13,26 @@ mod tools;
 use anyhow::{Context, Result};
 use clap::Parser;
 use rand::RngCore;
-use state::{AppState, ShellEvent};
+use state::AppState;
+#[cfg(not(target_os = "android"))]
+use state::ShellEvent;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use store::AppStore;
+#[cfg(not(target_os = "android"))]
 use tao::dpi::LogicalSize;
+#[cfg(not(target_os = "android"))]
 use tao::event::{Event, WindowEvent};
+#[cfg(not(target_os = "android"))]
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
+#[cfg(not(target_os = "android"))]
 use tao::window::{ResizeDirection, Theme, WindowBuilder};
 #[cfg(windows)]
 use tao::platform::windows::WindowBuilderExtWindows;
 use tokio::net::TcpListener;
+#[cfg(any(test, not(target_os = "android")))]
 use tokio_util::sync::CancellationToken;
+#[cfg(not(target_os = "android"))]
 use wry::WebViewBuilder;
 
 #[derive(Parser, Debug)]
@@ -36,6 +44,7 @@ use wry::WebViewBuilder;
 struct Args {
     /// Load WebView2 from a Vite dev server URL (e.g. http://localhost:5174)
     #[arg(long)]
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     dev_url: Option<String>,
 
     /// Run headless HTTP/SSE server on 127.0.0.1:<PORT> without opening a native window
@@ -57,6 +66,7 @@ fn generate_session_token() -> String {
     hex::encode(bytes)
 }
 
+#[cfg(not(target_os = "android"))]
 fn parse_window_theme(mode: &str) -> Option<Theme> {
     match mode.trim().to_ascii_lowercase().as_str() {
         "dark" => Some(Theme::Dark),
@@ -148,7 +158,7 @@ fn main() -> Result<()> {
 
     let args = Args::parse();
     let custom_dir_set = args.data_dir.is_some();
-    let data_dir = resolve_data_dir(args.data_dir);
+    let data_dir = resolve_data_dir(args.data_dir.clone());
     std::fs::create_dir_all(&data_dir).ok();
     ensure_embedded_webview2_loader(&data_dir);
     let db_path = data_dir.join("ryzex_dex_ai.db");
@@ -167,36 +177,74 @@ fn main() -> Result<()> {
         .build()
         .context("failed to start Tokio runtime")?;
 
-    // Headless mode
+    // Explicit headless mode (works on every platform, including Termux)
     if let Some(port) = args.headless_port {
-        let state = AppState::new(store, api_token.clone(), data_dir, port, None);
-        return rt.block_on(async move {
-            let addr = SocketAddr::from(([127, 0, 0, 1], port));
-            let listener = TcpListener::bind(addr)
-                .await
-                .with_context(|| format!("failed to bind {addr}"))?;
-            let bound = listener.local_addr()?;
-            *state.bound_port.lock().expect("port lock") = bound.port();
-            let app = routes::build_router(state.clone());
-
-            println!(
-                "Ryzex DEX AI headless server listening on http://{} (token={})",
-                bound, api_token
-            );
-            tracing::info!("Ryzex DEX AI headless server listening on http://{}", bound);
-
-            let shutdown_state = state.clone();
-            axum::serve(listener, app)
-                .with_graceful_shutdown(async move {
-                    let _ = tokio::signal::ctrl_c().await;
-                    shutdown_state.shutdown_all_async().await;
-                })
-                .await?;
-            Ok(())
-        });
+        return run_headless(rt, store, api_token, data_dir, port);
     }
 
-    // Native Desktop Window mode (tao + wry WebView2 + in-process axum)
+    run_default(rt, store, settings, api_token, data_dir, args)
+}
+
+/// Headless HTTP/SSE server on 127.0.0.1:<port>. Open the UI in any local browser.
+fn run_headless(
+    rt: tokio::runtime::Runtime,
+    store: AppStore,
+    api_token: String,
+    data_dir: PathBuf,
+    port: u16,
+) -> Result<()> {
+    let state = AppState::new(store, api_token.clone(), data_dir, port, None);
+    rt.block_on(async move {
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        let listener = TcpListener::bind(addr)
+            .await
+            .with_context(|| format!("failed to bind {addr}"))?;
+        let bound = listener.local_addr()?;
+        *state.bound_port.lock().expect("port lock") = bound.port();
+        let app = routes::build_router(state.clone());
+
+        println!(
+            "Ryzex DEX AI headless server listening on http://{} (token={})",
+            bound, api_token
+        );
+        println!("Open http://{}/ in a local browser to use the UI.", bound);
+        tracing::info!("Ryzex DEX AI headless server listening on http://{}", bound);
+
+        let shutdown_state = state.clone();
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                let _ = tokio::signal::ctrl_c().await;
+                shutdown_state.shutdown_all_async().await;
+            })
+            .await?;
+        Ok(())
+    })
+}
+
+/// Android (Termux) has no native window shell: default to the headless server.
+#[cfg(target_os = "android")]
+fn run_default(
+    rt: tokio::runtime::Runtime,
+    store: AppStore,
+    settings: models::AppSettings,
+    api_token: String,
+    data_dir: PathBuf,
+    args: Args,
+) -> Result<()> {
+    let port = args.port.unwrap_or(settings.bridge_port);
+    run_headless(rt, store, api_token, data_dir, port)
+}
+
+/// Desktop: native window (tao + wry WebView2) with the in-process axum server.
+#[cfg(not(target_os = "android"))]
+fn run_default(
+    rt: tokio::runtime::Runtime,
+    store: AppStore,
+    settings: models::AppSettings,
+    api_token: String,
+    data_dir: PathBuf,
+    args: Args,
+) -> Result<()> {
     let event_loop = EventLoopBuilder::<ShellEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let initial_theme = parse_window_theme(&settings.theme);
