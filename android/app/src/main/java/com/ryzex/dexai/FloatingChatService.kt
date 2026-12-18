@@ -1,0 +1,215 @@
+package com.ryzex.dexai
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.IBinder
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.TextView
+import android.content.pm.ServiceInfo
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Floating AI chat overlay. It reuses the app's existing local web UI and Rust server.
+ */
+class FloatingChatService : Service() {
+    private lateinit var wm: WindowManager
+    private var bubble: TextView? = null
+    private var panel: FrameLayout? = null
+    private var webView: WebView? = null
+    private var port: Int = -1
+    private var bubbleParams: WindowManager.LayoutParams? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startAsForeground()
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        Thread {
+            port = NativeBridge.startServer(applicationContext)
+            if (port > 0) android.os.Handler(mainLooper).post { showBubble() }
+            else stopSelf()
+        }.start()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) stopSelf()
+        return START_STICKY
+    }
+
+    private fun startAsForeground() {
+        val channelId = "ryzex_floating_chat"
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(channelId, "Floating AI chat", NotificationManager.IMPORTANCE_LOW))
+        val notification = Notification.Builder(this, channelId)
+            .setContentTitle("Ryzex DEX AI")
+            .setContentText("Floating AI chat is available")
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(2, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else startForeground(2, notification)
+    }
+
+    private fun overlayType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else @Suppress("DEPRECATION") (WindowManager.LayoutParams.TYPE_PHONE)
+
+    private fun showBubble() {
+        if (bubble != null || !android.provider.Settings.canDrawOverlays(this)) return
+        val v = TextView(this).apply {
+            text = "AI"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(88, 101, 242))
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(8).toFloat()
+            setOnClickListener { showPanel() }
+        }
+        val p = WindowManager.LayoutParams(dp(58), dp(58), overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(12); y = dp(180)
+        }
+        v.setOnTouchListener(object : View.OnTouchListener {
+            var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
+            override fun onTouch(view: View, event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX; downY = event.rawY
+                        startX = p.x; startY = p.y; moved = false
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - downX).toInt()
+                        val dy = (event.rawY - downY).toInt()
+                        if (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5)) moved = true
+                        p.x = startX + dx; p.y = startY + dy
+                        wm.updateViewLayout(view, p)
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!moved) showPanel()
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+        try {
+            wm.addView(v, p)
+            bubble = v
+            bubbleParams = p
+        } catch (_: Exception) { }
+    }
+
+    private fun showPanel() {
+        if (panel != null) return
+        val root = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(20, 22, 28))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(75, 80, 95))
+            }
+            clipToOutline = true
+        }
+        val header = FrameLayout(this).apply { setBackgroundColor(Color.rgb(35, 39, 50)) }
+        val title = TextView(this).apply {
+            text = "Ryzex AI"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+        }
+        header.addView(title, FrameLayout.LayoutParams(0, dp(48)).apply { width = 0; height = dp(48); gravity = Gravity.START; marginEnd = dp(100) })
+        val minimize = TextView(this).apply {
+            text = "—"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setOnClickListener { hidePanel() }
+        }
+        header.addView(minimize, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END))
+        val close = TextView(this).apply {
+            text = "×"
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setOnClickListener { hidePanel(); stopSelf() }
+        }
+        header.addView(close, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END).apply { rightMargin = dp(48) })
+
+        val wv = WebView(this).apply {
+            setBackgroundColor(Color.rgb(15, 16, 18))
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            webChromeClient = WebChromeClient()
+            loadUrl("http://127.0.0.1:$port/")
+        }
+        webView = wv
+        root.addView(header, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP))
+        root.addView(wv, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(48) })
+
+        val metrics = resources.displayMetrics
+        val width = min((metrics.widthPixels * 0.94f).toInt(), dp(520))
+        val height = max((metrics.heightPixels * 0.68f).toInt(), dp(360))
+        val params = WindowManager.LayoutParams(width, height, overlayType(),
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.CENTER
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        try {
+            wm.addView(root, params)
+            panel = root
+            bubble?.visibility = View.GONE
+        } catch (_: Exception) { wv.destroy(); webView = null }
+    }
+
+    private fun hidePanel() {
+        panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+        panel = null
+        webView?.destroy()
+        webView = null
+        bubble?.visibility = View.VISIBLE
+    }
+
+    override fun onDestroy() {
+        hidePanel()
+        bubble?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+        bubble = null
+        super.onDestroy()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        const val ACTION_STOP = "com.ryzex.dexai.FLOATING_STOP"
+    }
+}
