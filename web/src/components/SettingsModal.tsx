@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { Brain } from 'lucide-react';
+import { MemoryPanel } from './MemoryPanel';
 import {
   Check,
   Cpu,
@@ -28,7 +30,7 @@ import { Button, SegmentedControl, cn } from '../framework/primitives';
 import { apiFetch } from '../lib/api';
 import type { AppSettings, OpenCodeStatus, ProviderConfig, SkillRecord } from '../types/app';
 
-export type SettingsTab = 'providers' | 'prompt' | 'skills' | 'opencode' | 'roblox';
+export type SettingsTab = 'providers' | 'prompt' | 'skills' | 'memory' | 'opencode' | 'roblox';
 
 interface SkillTemplate {
   id: string;
@@ -623,6 +625,7 @@ export function SettingsModal({
                 { value: 'providers', label: 'ผู้ให้บริการ AI', icon: <KeyRound className="size-3.5" /> },
                 { value: 'prompt', label: 'System Prompt', icon: <FileText className="size-3.5" /> },
                 { value: 'skills', label: `Skills (${skills.filter((s) => s.enabled).length})`, icon: <Sparkles className="size-3.5" /> },
+                { value: 'memory', label: 'ความจำ', icon: <Brain className="size-3.5" /> },
                 { value: 'opencode', label: 'OpenCode', icon: <Terminal className="size-3.5" /> },
                 { value: 'roblox', label: 'Roblox & หน้าตา', icon: <Sliders className="size-3.5" /> },
               ]}
@@ -1238,6 +1241,8 @@ export function SettingsModal({
               </div>
             </div>
           )}
+
+          {tab === 'memory' && <MemoryPanel onNotice={setStatusNotice} />}
 
           {tab === 'opencode' && (
             <div className="space-y-4">
