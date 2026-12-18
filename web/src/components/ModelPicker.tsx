@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { ChevronDown, Cpu, Plus, Search, Terminal } from 'lucide-react';
 import { cn } from '../framework/primitives';
+import { PopupPanel, useIsMobile } from './PopupPanel';
 import type { OpenCodeStatus, ProviderConfig } from '../types/app';
 
 interface ModelPickerProps {
@@ -24,16 +25,7 @@ export function ModelPicker({
   const [query, setQuery] = React.useState('');
   const ref = React.useRef<HTMLDivElement>(null);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDoc);
-    return () => window.removeEventListener('mousedown', onDoc);
-  }, [open]);
+  const isMobile = useIsMobile();
 
   const activeProviderName = React.useMemo(() => {
     if (providerId === 'opencode') return 'OpenCode';
@@ -67,13 +59,19 @@ export function ModelPicker({
         <ChevronDown className="size-3.5 shrink-0 text-[var(--muted)]" />
       </button>
 
-      {open && (
-        <div className="absolute right-0 top-11 z-40 w-80 overflow-hidden rounded-2xl border border-[var(--line-strong)] bg-[var(--panel)] shadow-2xl">
+      <PopupPanel
+        open={open}
+        onClose={() => setOpen(false)}
+        wrapperRef={ref}
+        className="right-0 top-11"
+        title="เลือกโมเดล"
+      >
+        <>
           <div className="border-b border-[var(--line)] p-2.5">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[var(--faint)]" />
               <input
-                autoFocus
+                autoFocus={!isMobile}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="ค้นหาโมเดลหรือผู้ให้บริการ..."
@@ -82,7 +80,7 @@ export function ModelPicker({
             </div>
           </div>
 
-          <div className="max-h-80 overflow-y-auto p-2 space-y-3">
+          <div className="max-h-80 space-y-3 overflow-y-auto p-2 max-sm:max-h-none max-sm:min-h-0 max-sm:flex-1">
             {/* OpenCode Group */}
             <div>
               <div className="flex items-center justify-between px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wide text-emerald-400">
@@ -190,8 +188,8 @@ export function ModelPicker({
               <span>เพิ่มผู้ให้บริการ AI เอง</span>
             </button>
           </div>
-        </div>
-      )}
+        </>
+      </PopupPanel>
     </div>
   );
 }

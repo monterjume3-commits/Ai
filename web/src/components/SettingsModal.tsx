@@ -608,17 +608,27 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 backdrop-blur-xs sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--line-strong)] bg-[var(--panel)] shadow-2xl ryzex-view-enter"
+        className="flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden sm:max-h-[88vh] rounded-2xl border border-[var(--line-strong)] bg-[var(--panel)] shadow-2xl ryzex-view-enter"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-3.5">
-          <div className="flex items-center gap-3">
-            <h2 className="text-base font-semibold text-[var(--text)]">ตั้งค่าระบบ</h2>
+        {/* Header: title + close on the first row, tabs scroll on their own row (mobile) */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--line)] px-4 py-3 sm:px-5 sm:py-3.5">
+          <h2 className="order-1 whitespace-nowrap text-base font-semibold text-[var(--text)]">
+            ตั้งค่าระบบ
+          </h2>
+          <button
+            type="button"
+            aria-label="ปิด"
+            onClick={onClose}
+            className="order-2 ml-auto grid size-9 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--panel-subtle)] hover:text-[var(--text)] sm:order-3 sm:size-8"
+          >
+            <X className="size-5 sm:size-4" />
+          </button>
+          <div className="order-3 w-full min-w-0 sm:order-2 sm:w-auto sm:flex-1">
             <SegmentedControl
               ariaLabel="Settings tabs"
               value={tab}
@@ -634,13 +644,6 @@ export function SettingsModal({
               ]}
             />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid size-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--panel-subtle)] hover:text-[var(--text)]"
-          >
-            <X className="size-4" />
-          </button>
         </div>
 
         {statusNotice && (
@@ -653,7 +656,7 @@ export function SettingsModal({
         )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {tab === 'providers' && (
             <div className="space-y-5">
               {/* Presets grid (1:1 ryzex-desktop style) */}
@@ -669,10 +672,10 @@ export function SettingsModal({
                       onClick={() => applyPreset(preset)}
                       className="rounded-xl border border-[var(--line-strong)] bg-[var(--card)] p-2.5 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--panel-subtle)]"
                     >
-                      <div className="truncate text-xs font-semibold text-[var(--text)]">
+                      <div className="break-words text-xs font-semibold text-[var(--text)] sm:truncate">
                         {preset.name}
                       </div>
-                      <div className="mt-0.5 truncate text-[10.5px] text-[var(--faint)]">
+                      <div className="mt-0.5 break-words text-[10.5px] text-[var(--faint)] sm:truncate">
                         {preset.subtitle}
                       </div>
                     </button>
@@ -1421,7 +1424,7 @@ export function SettingsModal({
                       onChange={(e) =>
                         setDraftSettings((s) => ({ ...s, public_base_url: e.target.value }))
                       }
-                      placeholder="เว้นว่าง = http://127.0.0.1:18840"
+                      placeholder="เว้นว่าง = ใช้ 127.0.0.1"
                       className="h-9 w-full rounded-lg border border-[var(--line-strong)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--text)]"
                     />
                   </Field>

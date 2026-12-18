@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Check, ChevronDown, Link2, Pin, Settings2, Sparkles, Zap } from 'lucide-react';
 import { cn } from '../framework/primitives';
+import { PopupPanel } from './PopupPanel';
 import type { SkillRecord } from '../types/app';
 
 interface SkillPickerProps {
@@ -27,17 +28,6 @@ export function SkillPicker({
   const [open, setOpen] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const ref = React.useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDoc);
-    return () => window.removeEventListener('mousedown', onDoc);
-  }, [open]);
 
   const enabledCount = skills.filter((s) => s.enabled).length;
   const pinnedCount = pinnedSkillIds.length;
@@ -79,15 +69,19 @@ export function SkillPicker({
         <ChevronDown className="size-3 opacity-75" />
       </button>
 
-      {open && (
-        <div
-          className={cn(
-            'absolute z-40 w-80 overflow-hidden rounded-2xl border border-[var(--line-strong)] bg-[var(--panel)] shadow-2xl',
-            align === 'right' ? 'right-0' : 'left-0',
-            direction === 'up' ? 'bottom-9' : 'top-11'
-          )}
-        >
-          <div className="flex items-center justify-between border-b border-[var(--line)] px-3 py-2.5">
+      <PopupPanel
+        open={open}
+        onClose={() => setOpen(false)}
+        wrapperRef={ref}
+        className={cn(
+          align === 'right' ? 'right-0' : 'left-0',
+          direction === 'up' ? 'bottom-9' : 'top-11'
+        )}
+        title="เลือก Skills ของ AI"
+        subtitle="เปิด/ปิด, สลับ Always-On หรือปักหมุดใช้เฉพาะข้อความนี้"
+      >
+        <>
+          <div className="flex items-center justify-between border-b border-[var(--line)] px-3 py-2.5 max-sm:hidden">
             <div>
               <div className="text-xs font-semibold text-[var(--text)]">เลือก Skills ของ AI</div>
               <div className="text-[10.5px] text-[var(--faint)]">
@@ -96,7 +90,7 @@ export function SkillPicker({
             </div>
           </div>
 
-          <div className="max-h-72 overflow-y-auto p-2 space-y-1.5">
+          <div className="max-h-72 space-y-1.5 overflow-y-auto p-2 max-sm:max-h-none max-sm:min-h-0 max-sm:flex-1">
             {skills.length === 0 ? (
               <div className="px-2 py-4 text-center text-xs text-[var(--faint)]">
                 ยังไม่มีสกิล — กดเพิ่มด้านล่าง
@@ -133,17 +127,17 @@ export function SkillPicker({
                           <Check className="size-3" strokeWidth={2.5} />
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate font-mono text-[11.5px] font-semibold text-[var(--text)]">
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            <span className="min-w-0 max-w-full truncate font-mono text-[11.5px] font-semibold text-[var(--text)]">
                               {sk.name}
                             </span>
                             {sk.enabled && sk.always_active && (
-                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.2 text-[9.5px] font-medium text-emerald-300">
+                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] whitespace-nowrap font-medium text-emerald-300">
                                 Always-On
                               </span>
                             )}
                             {sk.enabled && !sk.always_active && (
-                              <span className="rounded bg-sky-500/15 px-1.5 py-0.2 text-[9.5px] font-medium text-sky-300">
+                              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9.5px] whitespace-nowrap font-medium text-sky-300">
                                 Auto
                               </span>
                             )}
@@ -152,7 +146,7 @@ export function SkillPicker({
                                 title={`เชื่อมกับ: ${(sk.linked_skill_ids || [])
                                   .map((lid) => skills.find((x) => x.id === lid)?.name || lid)
                                   .join(', ')}`}
-                                className="inline-flex items-center gap-0.5 rounded bg-indigo-500/15 px-1.5 py-0.2 text-[9.5px] font-medium text-indigo-200"
+                                className="inline-flex items-center gap-0.5 rounded bg-indigo-500/15 px-1.5 py-0.5 text-[9.5px] whitespace-nowrap font-medium text-indigo-200"
                               >
                                 <Link2 className="size-2.5" />
                                 <span>+{(sk.linked_skill_ids || []).length}</span>
@@ -160,7 +154,7 @@ export function SkillPicker({
                             )}
                           </div>
                           {sk.description && (
-                            <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-[var(--faint)]">
+                            <p className="mt-0.5 line-clamp-2 break-words text-[10.5px] leading-snug text-[var(--faint)]">
                               {sk.description}
                             </p>
                           )}
@@ -228,8 +222,8 @@ export function SkillPicker({
               <span>จัดการ / เพิ่มหรือนำเข้า SKILL.md</span>
             </button>
           </div>
-        </div>
-      )}
+        </>
+      </PopupPanel>
     </div>
   );
 }
