@@ -1966,6 +1966,24 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
         </div>
       </div>
 
+
+      {/* Settings Modal (Providers + OpenCode + Roblox/Theme) */}
+      <SettingsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        providers={providers}
+        skills={skills}
+        settings={settings}
+        opencode={opencode}
+        serverPort={serverPort}
+        onClose={() => setSettingsOpen(false)}
+        onProvidersChanged={setProviders}
+        onSkillsChanged={setSkills}
+        onSettingsSaved={setSettings}
+        onOpenCodeChanged={setOpencode}
+      />
+      </div>
+
       <nav
         className="flex shrink-0 border-t border-[var(--line)] bg-[var(--side-solid)] md:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
@@ -1988,23 +2006,6 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
           </button>
         ))}
       </nav>
-
-      {/* Settings Modal (Providers + OpenCode + Roblox/Theme) */}
-      <SettingsModal
-        open={settingsOpen}
-        initialTab={settingsTab}
-        providers={providers}
-        skills={skills}
-        settings={settings}
-        opencode={opencode}
-        serverPort={serverPort}
-        onClose={() => setSettingsOpen(false)}
-        onProvidersChanged={setProviders}
-        onSkillsChanged={setSkills}
-        onSettingsSaved={setSettings}
-        onOpenCodeChanged={setOpencode}
-      />
-      </div>
     </div>
   );
 }

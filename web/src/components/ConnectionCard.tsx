@@ -114,7 +114,7 @@ export function ConnectionCard({
 
   return (
     <>
-      <div className="rounded-2xl border border-[var(--line-strong)] bg-[var(--card)] p-4">
+      <div className="min-w-0 max-w-full rounded-2xl border border-[var(--line-strong)] bg-[var(--card)] p-3 sm:p-4">
         {/* Top status row */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -144,7 +144,7 @@ export function ConnectionCard({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => openScriptPreview('loader')}
@@ -221,14 +221,14 @@ export function ConnectionCard({
             </div>
           </div>
         ) : (
-          <div className="mt-3.5 space-y-2.5">
-            <div className="flex flex-col gap-2 rounded-xl border border-[var(--line)] bg-[var(--bg)]/70 p-3">
-              <div className="flex items-center justify-between gap-2">
+          <div className="mt-3.5 min-w-0 space-y-2.5">
+            <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-[var(--line)] bg-[var(--bg)]/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]">
                   <Terminal className="size-3.5 text-emerald-400" />
                   <span>คำสั่งเชื่อมต่อ (Loader Snippet)</span>
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => doCopy('snippet', loader_snippet)}
@@ -256,12 +256,12 @@ export function ConnectionCard({
                   </button>
                 </div>
               </div>
-              <code className="block overflow-x-auto rounded-lg border border-[var(--line)] bg-[#0c0d10] px-3 py-2 font-mono text-xs text-emerald-300">
+              <code className="block max-w-full overflow-x-auto whitespace-pre rounded-lg border border-[var(--line)] bg-[#0c0d10] px-3 py-2 font-mono text-xs text-emerald-300">
                 {loader_snippet}
               </code>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--faint)]">
-                <span className="truncate font-mono">URL: {loader_url}</span>
-                <div className="flex items-center gap-2">
+                <span className="min-w-0 max-w-full truncate font-mono">URL: {loader_url}</span>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <button
                     type="button"
                     onClick={() => doCopy('url', loader_url)}
