@@ -74,6 +74,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/opencode/server/start", post(opencode_server_start_route))
         .route("/api/opencode/server/stop", post(opencode_server_stop_route))
         .route("/api/settings", get(get_settings).patch(update_settings))
+        .merge(crate::localai::routes())
         .route("/api/shell/theme", post(set_shell_theme))
         .route("/api/shell/open-url", post(open_external_url))
         .route("/api/shell/pick-folder", post(pick_folder))

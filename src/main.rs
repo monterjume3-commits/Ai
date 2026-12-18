@@ -2,6 +2,7 @@
 
 mod ai;
 mod assets;
+mod localai;
 mod memory;
 mod models;
 mod opencode;

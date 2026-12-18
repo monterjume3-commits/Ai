@@ -23,6 +23,13 @@ android {
         }
     }
 
+    packaging {
+        // llama-server ถูกแพ็กเป็น libllama_server.so และต้องถูกแตกไฟล์ออกมาเพื่อรันเป็นโปรเซส
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

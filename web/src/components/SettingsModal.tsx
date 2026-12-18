@@ -28,9 +28,11 @@ import {
 } from 'lucide-react';
 import { Button, SegmentedControl, cn } from '../framework/primitives';
 import { apiFetch } from '../lib/api';
+import { LocalAiPanel } from './LocalAiPanel';
+import { Cpu as LocalAiIcon } from 'lucide-react';
 import type { AppSettings, OpenCodeStatus, ProviderConfig, SkillRecord } from '../types/app';
 
-export type SettingsTab = 'providers' | 'prompt' | 'skills' | 'memory' | 'opencode' | 'roblox';
+export type SettingsTab = 'providers' | 'prompt' | 'skills' | 'memory' | 'localai' | 'opencode' | 'roblox';
 
 interface SkillTemplate {
   id: string;
@@ -626,6 +628,7 @@ export function SettingsModal({
                 { value: 'prompt', label: 'System Prompt', icon: <FileText className="size-3.5" /> },
                 { value: 'skills', label: `Skills (${skills.filter((s) => s.enabled).length})`, icon: <Sparkles className="size-3.5" /> },
                 { value: 'memory', label: 'ความจำ', icon: <Brain className="size-3.5" /> },
+                { value: 'localai', label: 'Local AI', icon: <LocalAiIcon className="size-3.5" /> },
                 { value: 'opencode', label: 'OpenCode', icon: <Terminal className="size-3.5" /> },
                 { value: 'roblox', label: 'Roblox & หน้าตา', icon: <Sliders className="size-3.5" /> },
               ]}
@@ -1243,6 +1246,10 @@ export function SettingsModal({
           )}
 
           {tab === 'memory' && <MemoryPanel onNotice={setStatusNotice} />}
+
+          {tab === 'localai' && (
+            <LocalAiPanel onNotice={setStatusNotice} onProvidersChanged={onProvidersChanged} />
+          )}
 
           {tab === 'opencode' && (
             <div className="space-y-4">
