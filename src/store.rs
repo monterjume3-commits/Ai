@@ -1,6 +1,7 @@
+use crate::memory::MAX_PER_SCOPE;
 use crate::models::{
-    AppSettings, AttachmentItem, ChatSummary, MessageRecord, ProviderConfig, RobloxCommand,
-    RobloxGameInfo, RobloxPlayerInfo, SkillRecord,
+    AppSettings, AttachmentItem, ChatSummary, MemoryRecord, MessageRecord, ProviderConfig,
+    RobloxCommand, RobloxGameInfo, RobloxPlayerInfo, SkillRecord,
 };
 use anyhow::{Context, Result};
 use chrono::Utc;
@@ -126,6 +127,21 @@ impl AppStore {
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS agent_memories (
+                id TEXT PRIMARY KEY,
+                scope TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'note',
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'agent',
+                hits INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                last_used_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_agent_memories_scope
+                ON agent_memories(scope, updated_at DESC);
             "#,
         )?;
 
@@ -1242,4 +1258,202 @@ fn map_skill(row: &rusqlite::Row<'_>) -> rusqlite::Result<SkillRecord> {
         created_at: row.get(7)?,
         updated_at: row.get(8)?,
     })
+}
+
+const MEMORY_COLS: &str =
+    "id, scope, kind, title, content, source, hits, created_at, updated_at, last_used_at";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoryDelete {
+    Deleted,
+    NotFound,
+    Protected,
+}
+
+fn map_memory(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryRecord> {
+    Ok(MemoryRecord {
+        id: row.get(0)?,
+        scope: row.get(1)?,
+        kind: row.get(2)?,
+        title: row.get(3)?,
+        content: row.get(4)?,
+        source: row.get(5)?,
+        hits: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
+        last_used_at: row.get(9)?,
+    })
+}
+
+impl AppStore {
+    /// Insert a memory, or update the existing one with the same title in the same scope.
+    /// Memories written by the user (`source = "user"`) cannot be overwritten by the agent.
+    pub fn upsert_memory(
+        &self,
+        scope: &str,
+        kind: &str,
+        title: &str,
+        content: &str,
+        source: &str,
+    ) -> Result<MemoryRecord> {
+        let conn = self.conn.lock().expect("db lock");
+        let now = Utc::now().to_rfc3339();
+        let select_sql = format!(
+            "SELECT {} FROM agent_memories WHERE scope = ?1 AND title = ?2 COLLATE NOCASE",
+            MEMORY_COLS
+        );
+        let existing: Option<MemoryRecord> = conn
+            .query_row(&select_sql, params![scope, title], map_memory)
+            .optional()?;
+
+        let by_id_sql = format!("SELECT {} FROM agent_memories WHERE id = ?1", MEMORY_COLS);
+
+        if let Some(old) = existing {
+            if old.source == "user" && source != "user" {
+                anyhow::bail!("memory_protected");
+            }
+            conn.execute(
+                "UPDATE agent_memories
+                 SET kind = ?1, content = ?2, source = ?3, updated_at = ?4
+                 WHERE id = ?5",
+                params![kind, content, source, now, old.id],
+            )?;
+            return conn
+                .query_row(&by_id_sql, params![old.id], map_memory)
+                .map_err(Into::into);
+        }
+
+        let id = random_prefixed_token("mem_", 10);
+        conn.execute(
+            "INSERT INTO agent_memories
+               (id, scope, kind, title, content, source, hits, created_at, updated_at, last_used_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?7, NULL)",
+            params![id, scope, kind, title, content, source, now],
+        )?;
+
+        // Keep each scope bounded: drop the least-used, oldest agent-written notes first.
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM agent_memories WHERE scope = ?1",
+            params![scope],
+            |r| r.get(0),
+        )?;
+        let cap = MAX_PER_SCOPE as i64;
+        if count > cap {
+            conn.execute(
+                "DELETE FROM agent_memories WHERE id IN (
+                    SELECT id FROM agent_memories
+                    WHERE scope = ?1 AND source != 'user' AND id != ?2
+                    ORDER BY hits ASC, updated_at ASC
+                    LIMIT ?3
+                 )",
+                params![scope, id, count - cap],
+            )?;
+        }
+
+        conn.query_row(&by_id_sql, params![id], map_memory)
+            .map_err(Into::into)
+    }
+
+    pub fn list_memories(&self, scope: Option<&str>) -> Result<Vec<MemoryRecord>> {
+        let conn = self.conn.lock().expect("db lock");
+        let mut out = Vec::new();
+        match scope {
+            Some(sc) => {
+                let sql = format!(
+                    "SELECT {} FROM agent_memories WHERE scope = ?1
+                     ORDER BY updated_at DESC",
+                    MEMORY_COLS
+                );
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map(params![sc], map_memory)?;
+                for r in rows {
+                    out.push(r?);
+                }
+            }
+            None => {
+                let sql = format!(
+                    "SELECT {} FROM agent_memories ORDER BY scope ASC, updated_at DESC",
+                    MEMORY_COLS
+                );
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map([], map_memory)?;
+                for r in rows {
+                    out.push(r?);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn list_memories_for_scopes(&self, scopes: &[String]) -> Result<Vec<MemoryRecord>> {
+        let mut out = Vec::new();
+        for sc in scopes {
+            out.extend(self.list_memories(Some(sc.as_str()))?);
+        }
+        Ok(out)
+    }
+
+    /// `agent_only = true` refuses to delete notes the user wrote themselves.
+    pub fn delete_memory(&self, id: &str, agent_only: bool) -> Result<MemoryDelete> {
+        let conn = self.conn.lock().expect("db lock");
+        let source: Option<String> = conn
+            .query_row(
+                "SELECT source FROM agent_memories WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match source {
+            None => Ok(MemoryDelete::NotFound),
+            Some(src) if agent_only && src == "user" => Ok(MemoryDelete::Protected),
+            Some(_) => {
+                conn.execute("DELETE FROM agent_memories WHERE id = ?1", params![id])?;
+                Ok(MemoryDelete::Deleted)
+            }
+        }
+    }
+
+    pub fn clear_memories(&self, scope: &str) -> Result<usize> {
+        let conn = self.conn.lock().expect("db lock");
+        Ok(conn.execute(
+            "DELETE FROM agent_memories WHERE scope = ?1",
+            params![scope],
+        )?)
+    }
+
+    pub fn touch_memories(&self, ids: &[String]) -> Result<()> {
+        let conn = self.conn.lock().expect("db lock");
+        let now = Utc::now().to_rfc3339();
+        for id in ids {
+            conn.execute(
+                "UPDATE agent_memories SET hits = hits + 1, last_used_at = ?1 WHERE id = ?2",
+                params![now, id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Global kill-switch for the memory feature (stored apart from AppSettings so that
+    /// saving the settings form can never silently flip it back).
+    pub fn get_memory_enabled(&self) -> Result<bool> {
+        let conn = self.conn.lock().expect("db lock");
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = 'memory_enabled'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(raw.map(|v| v.trim() != "false").unwrap_or(true))
+    }
+
+    pub fn set_memory_enabled(&self, enabled: bool) -> Result<()> {
+        let conn = self.conn.lock().expect("db lock");
+        conn.execute(
+            "INSERT INTO settings (key, value_json) VALUES ('memory_enabled', ?1)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+            params![if enabled { "true" } else { "false" }],
+        )?;
+        Ok(())
+    }
 }

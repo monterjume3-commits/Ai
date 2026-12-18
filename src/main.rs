@@ -2,6 +2,7 @@
 
 mod ai;
 mod assets;
+mod memory;
 mod models;
 mod opencode;
 mod roblox_bridge;

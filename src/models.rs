@@ -200,3 +200,19 @@ pub struct SseEvent {
     pub chat_id: Option<String>,
     pub data: Value,
 }
+
+/// A persistent note the agent (or the user) saved for later chats.
+/// `scope` is `global` or `place:<PlaceId>`; `source` is `agent` or `user`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryRecord {
+    pub id: String,
+    pub scope: String,
+    pub kind: String,
+    pub title: String,
+    pub content: String,
+    pub source: String,
+    pub hits: i64,
+    pub created_at: String,
+    pub updated_at: String,
+    pub last_used_at: Option<String>,
+}

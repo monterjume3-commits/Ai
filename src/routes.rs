@@ -15,12 +15,12 @@ use crate::roblox_bridge::{
     get_loader, get_studio_plugin, post_agent, resolve_roblox_avatar_url,
 };
 use crate::state::{AppState, ShellEvent};
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use futures_util::Stream;
@@ -60,6 +60,15 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/providers/{id}/test", post(test_provider_route))
         .route("/api/skills", get(list_skills).post(create_skill))
         .route("/api/skills/{id}", patch(update_skill).delete(delete_skill))
+        .route(
+            "/api/memories",
+            get(memories_list).post(memories_create).delete(memories_clear),
+        )
+        .route("/api/memories/{id}", delete(memories_delete))
+        .route(
+            "/api/memory/enabled",
+            get(memory_enabled_get).patch(memory_enabled_set),
+        )
         .route("/api/opencode/status", get(opencode_status_route))
         .route("/api/opencode/models", get(opencode_models_route))
         .route("/api/opencode/server/start", post(opencode_server_start_route))
@@ -1072,7 +1081,7 @@ fn spawn_ai_turn(
                 match bg_state.store.get_provider(&provider_id).ok().flatten() {
                     Some(prov) => {
                         let skills = bg_state.store.list_skills().unwrap_or_default();
-                        let sys = if settings.include_snapshot_in_prompt {
+                        let mut sys = if settings.include_snapshot_in_prompt {
                             build_roblox_system_prompt(
                                 &chat,
                                 snapshot.as_ref(),
@@ -1091,6 +1100,7 @@ fn spawn_ai_turn(
                                 &pinned_skill_ids,
                             )
                         };
+                        sys.push_str(&crate::memory::memory_prompt_for_chat(&bg_state, &chat));
                         let st_delta = bg_state.clone();
                         let cid_delta = chat_id.clone();
                         let draft_delta = draft.clone();
@@ -1756,6 +1766,113 @@ async fn pick_folder() -> Json<Value> {
 #[cfg(target_os = "android")]
 async fn pick_folder() -> Json<Value> {
     Json(json!({ "path": Value::Null }))
+}
+
+#[derive(Deserialize)]
+struct MemoryScopeQuery {
+    scope: Option<String>,
+}
+
+async fn memories_list(
+    State(state): State<AppState>,
+    Query(q): Query<MemoryScopeQuery>,
+) -> Response {
+    let scope = q.scope.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    match state.store.list_memories(scope) {
+        Ok(items) => Json(json!({
+            "enabled": state.store.get_memory_enabled().unwrap_or(true),
+            "memories": items,
+        }))
+        .into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct MemoryCreateBody {
+    title: String,
+    content: String,
+    #[serde(default)]
+    kind: String,
+    /// "global" or "place:<PlaceId>" (default: global)
+    #[serde(default)]
+    scope: String,
+}
+
+async fn memories_create(
+    State(state): State<AppState>,
+    Json(body): Json<MemoryCreateBody>,
+) -> Response {
+    let title = crate::memory::sanitize_line(&body.title, crate::memory::MAX_TITLE_CHARS);
+    let content = crate::memory::sanitize_text(&body.content, crate::memory::MAX_CONTENT_CHARS);
+    if title.is_empty() || content.is_empty() {
+        return err_json(StatusCode::BAD_REQUEST, "title and content are required");
+    }
+    if crate::memory::contains_secret(&title) || crate::memory::contains_secret(&content) {
+        return err_json(
+            StatusCode::BAD_REQUEST,
+            "text looks like a secret (API key / token / password) and is not stored",
+        );
+    }
+    let scope = {
+        let s = body.scope.trim();
+        if s.is_empty() || s.eq_ignore_ascii_case("global") {
+            crate::memory::GLOBAL_SCOPE.to_string()
+        } else if let Some(id) = s.strip_prefix("place:") {
+            match crate::memory::scope_for_place(id) {
+                Some(sc) => sc,
+                None => return err_json(StatusCode::BAD_REQUEST, "invalid place scope"),
+            }
+        } else {
+            return err_json(StatusCode::BAD_REQUEST, "scope must be 'global' or 'place:<PlaceId>'");
+        }
+    };
+    let kind = crate::memory::normalize_kind(&body.kind);
+    match state.store.upsert_memory(&scope, kind, &title, &content, "user") {
+        Ok(rec) => Json(json!({ "memory": rec })).into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn memories_delete(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    match state.store.delete_memory(&id, false) {
+        Ok(crate::store::MemoryDelete::Deleted) => Json(json!({ "ok": true })).into_response(),
+        Ok(_) => err_json(StatusCode::NOT_FOUND, "memory not found"),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// `DELETE /api/memories?scope=...` removes every note in one scope (scope is required).
+async fn memories_clear(
+    State(state): State<AppState>,
+    Query(q): Query<MemoryScopeQuery>,
+) -> Response {
+    let Some(scope) = q.scope.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return err_json(StatusCode::BAD_REQUEST, "scope query parameter is required");
+    };
+    match state.store.clear_memories(scope) {
+        Ok(n) => Json(json!({ "ok": true, "deleted": n })).into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn memory_enabled_get(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({ "enabled": state.store.get_memory_enabled().unwrap_or(true) }))
+}
+
+#[derive(Deserialize)]
+struct MemoryEnabledBody {
+    enabled: bool,
+}
+
+async fn memory_enabled_set(
+    State(state): State<AppState>,
+    Json(body): Json<MemoryEnabledBody>,
+) -> Response {
+    match state.store.set_memory_enabled(body.enabled) {
+        Ok(()) => Json(json!({ "enabled": body.enabled })).into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 async fn roblox_avatar(State(state): State<AppState>, Path(user_id): Path<i64>) -> Response {
