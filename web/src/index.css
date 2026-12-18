@@ -286,7 +286,34 @@
     display: none;
   }
 
+  /* Header: title on the first row, model picker + port on the second.
+     No overflow here, otherwise dropdowns opened from the header get clipped. */
   .ryzex-header {
-    overflow-x: auto;
+    height: auto;
+    min-height: 3.5rem;
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 0.375rem;
+    padding-block: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+  .ryzex-header-title {
+    flex: 1 1 100%;
+  }
+  .ryzex-header-tools {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+  /* Touch behaviour: no pull-to-refresh mid-run, no double-tap zoom delay */
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+  button,
+  a,
+  summary,
+  [role="button"] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 }

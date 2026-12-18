@@ -82,7 +82,7 @@ export function ChatSidebar({
         <button
           type="button"
           onClick={onCreate}
-          className="inline-flex h-8 items-center gap-1 rounded-full bg-zinc-900 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
+          className="inline-flex h-8 items-center gap-1 rounded-full bg-zinc-900 px-3.5 text-xs font-semibold max-md:h-10 text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
         >
           <Plus className="size-3.5" strokeWidth={2.25} />
           <span>ใหม่</span>
@@ -186,7 +186,7 @@ export function ChatSidebar({
                     <button
                       type="button"
                       onClick={(e) => startEdit(chat, e)}
-                      className="inline-flex items-center gap-1 text-[var(--muted)] transition-colors hover:text-[var(--text)]"
+                      className="inline-flex items-center gap-1 text-[var(--muted)] transition-colors hover:text-[var(--text)] max-md:-my-1 max-md:px-2 max-md:py-2.5"
                     >
                       <Pencil className="size-3" strokeWidth={1.75} />
                       <span>เปลี่ยนชื่อ</span>
@@ -195,9 +195,11 @@ export function ChatSidebar({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onDelete(chat.id);
+                        if (window.confirm(`ลบแชท "${chat.title}" ? ข้อมูลในแชทจะหายถาวร`)) {
+                          onDelete(chat.id);
+                        }
                       }}
-                      className="inline-flex items-center gap-1 text-rose-400/90 transition-colors hover:text-rose-300"
+                      className="inline-flex items-center gap-1 text-rose-400/90 transition-colors hover:text-rose-300 max-md:-my-1 max-md:px-2 max-md:py-2.5"
                     >
                       <Trash2 className="size-3" strokeWidth={1.75} />
                       <span>ลบ</span>
@@ -231,7 +233,7 @@ export function ChatSidebar({
             type="button"
             onClick={onToggleTheme}
             title="สลับโหมดสี"
-            className="grid size-8 place-items-center rounded-lg border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--muted)] transition-colors hover:bg-[var(--panel-subtle)] hover:text-[var(--text)]"
+            className="grid size-8 place-items-center rounded-lg max-md:size-10 border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--muted)] transition-colors hover:bg-[var(--panel-subtle)] hover:text-[var(--text)]"
           >
             {theme === 'dark' ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
           </button>

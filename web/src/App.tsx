@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
   ArrowUp,
+  Bot,
   Check,
   ChevronDown,
   ChevronRight,
@@ -10,6 +11,8 @@ import {
   Image as ImageIcon,
   Layers,
   Loader2,
+  MessageSquare,
+  Network,
   Paperclip,
   Pencil,
   RotateCcw,
@@ -109,6 +112,18 @@ function loadSavedQueues(): Record<string, QueuedMessage[]> {
   }
 }
 
+function useIsMobile(): boolean {
+  const query = '(max-width: 767px)';
+  const [mobile, setMobile] = React.useState(() => window.matchMedia(query).matches);
+  React.useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = () => setMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return mobile;
+}
+
 export function App() {
   const [chats, setChats] = React.useState<ChatSummary[]>([]);
   const [activeChatId, setActiveChatId] = React.useState<string | null>(null);
@@ -120,6 +135,7 @@ export function App() {
   const [serverPort, setServerPort] = React.useState<number>(18840);
 
   const [mobilePane, setMobilePane] = React.useState<'chats' | 'chat' | 'dex'>('chat');
+  const isMobile = useIsMobile();
   const [leftWidth, setLeftWidth] = React.useState(268);
   const [rightWidth, setRightWidth] = React.useState(332);
   const [nowMs, setNowMs] = React.useState(() => Date.now());
@@ -1030,6 +1046,8 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
   const handleAskAiAboutNode = (node: DexNode) => {
     const snippet = `ช่วยวิเคราะห์ Instance \`${node.path}\` (${node.className}) และแนะนำวิธีเขียนสคริปต์ Luau ที่เกี่ยวข้องหน่อย`;
     updateInput((prev) => (prev ? `${prev}\n${snippet}` : snippet));
+    setMobilePane('chat');
+    window.requestAnimationFrame(() => composerRef.current?.focus());
   };
 
   const openSettings = (tab: SettingsTab = 'providers') => {
@@ -1102,7 +1120,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
       <div className="ryzex-titlebar shrink-0">
         <MacTitlebar
           title={activeChat ? `${activeChat.title} — Ryzex DEX AI` : 'Ryzex DEX AI'}
@@ -1147,7 +1165,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
       <div className="ryzex-shell flex min-w-0 flex-1 flex-col overflow-hidden" data-mpane={mobilePane}>
         {/* TOP HEADER BAR (exact 1:1 from screenshot) */}
         <header className="ryzex-header flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--side-solid)] px-4">
-          <div className="min-w-0">
+          <div className="ryzex-header-title min-w-0">
             <h1 className="truncate text-sm font-semibold text-[var(--text)]">
               {activeChat?.title || 'Roblox Chat'}
             </h1>
@@ -1158,21 +1176,23 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <SkillPicker
-              skills={skills}
-              pinnedSkillIds={pinnedSkillIds}
-              onTogglePinned={handleTogglePinnedSkill}
-              onUpdateSkill={handleQuickUpdateSkill}
-              onOpenManage={() => openSettings('skills')}
-            />
+          <div className="ryzex-header-tools flex shrink-0 items-center gap-2">
+            <div className="flex items-center max-md:hidden">
+              <SkillPicker
+                skills={skills}
+                pinnedSkillIds={pinnedSkillIds}
+                onTogglePinned={handleTogglePinnedSkill}
+                onUpdateSkill={handleQuickUpdateSkill}
+                onOpenManage={() => openSettings('skills')}
+              />
+            </div>
 
             <button
               type="button"
               onClick={() => openSettings('prompt')}
               title="ตั้งค่า System Prompt เริ่มต้นของ AI"
               className={cn(
-                'inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors',
+                'inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors max-md:hidden',
                 settings.custom_system_prompt?.trim()
                   ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20'
                   : 'border-[var(--line-strong)] bg-[var(--panel)] text-[var(--muted)] hover:bg-[var(--panel-subtle)] hover:text-[var(--text)]'
@@ -1212,7 +1232,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
           {/* CENTER COLUMN */}
           <main className="ryzex-main flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg)]">
             {/* Scrollable Area: Connection Card + Chat Messages */}
-            <div ref={chatScrollRef} className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+            <div ref={chatScrollRef} className="flex-1 overflow-y-auto px-3 py-3 md:px-5 md:py-4 space-y-5">
               {detail && (
                 <ConnectionCard
                   detail={detail}
@@ -1563,7 +1583,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
             </div>
 
             {/* Bottom Notification Banner + Composer (exact 1:1 from screenshot) */}
-            <div className="shrink-0 px-5 pb-3.5 pt-2 space-y-2.5">
+            <div className="shrink-0 px-3 pb-3 pt-2 md:px-5 md:pb-3.5 space-y-2.5">
               {banner && (
                 <div
                   className={cn(
@@ -1845,7 +1865,11 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                       }
                     }}
                     placeholder={
-                      activeGenerating
+                      isMobile
+                        ? activeGenerating
+                          ? 'AI กำลังทำงาน — พิมพ์เพื่อต่อคิวส่งอัตโนมัติ...'
+                          : 'สั่ง AI หรือพิมพ์ / เลือกสกิล...'
+                        : activeGenerating
                         ? 'AI กำลังทำงาน — พิมพ์แล้วกด Enter เพื่อต่อคิวส่งอัตโนมัติ (พิมพ์ / เลือกสกิลได้)...'
                         : 'สั่ง AI หรือพิมพ์ / เพื่อเลือกสกิล (/grill-me, /compact, /ponytail...) — แนบ .lua หรือแปะรูปได้'
                     }
@@ -1858,7 +1882,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                         type="button"
                         onClick={handleCancel}
                         title="หยุดการสร้างคำตอบปัจจุบัน"
-                        className="grid size-9 place-items-center rounded-full bg-rose-500/20 text-rose-300 transition-colors hover:bg-rose-500/30"
+                        className="grid size-9 place-items-center rounded-full bg-rose-500/20 text-rose-300 transition-colors hover:bg-rose-500/30 max-md:size-11"
                       >
                         <Square className="size-3.5 fill-current" />
                       </button>
@@ -1873,7 +1897,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                           : 'ส่งคำสั่ง (Enter)'
                       }
                       className={cn(
-                        'grid size-9 place-items-center rounded-full transition-colors disabled:opacity-40',
+                        'grid size-9 place-items-center rounded-full transition-colors disabled:opacity-40 max-md:size-11',
                         activeGenerating
                           ? 'bg-sky-500/25 text-sky-300 hover:bg-sky-500/35'
                           : 'bg-zinc-700 text-white hover:bg-zinc-600 dark:bg-zinc-200 dark:text-zinc-950 dark:hover:bg-white'
@@ -1930,7 +1954,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                       );
                     })}
                   </div>
-                  <span className="truncate">
+                  <span className="truncate max-md:hidden">
                     แนบ .lua หรือแปะรูป (Ctrl+V) ได้สูงสุด 5 ไฟล์ — AI เห็น Runtime Snapshot ของแชทนี้
                   </span>
                 </div>
@@ -1989,20 +2013,25 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         {([
-          ['chats', 'แชท'],
-          ['chat', 'AI'],
-          ['dex', 'DEX'],
-        ] as const).map(([id, label]) => (
+          ['chats', 'แชท', MessageSquare],
+          ['chat', 'AI', Bot],
+          ['dex', 'DEX', Network],
+        ] as const).map(([id, label, Icon]) => (
           <button
             key={id}
             type="button"
             onClick={() => setMobilePane(id)}
+            aria-current={mobilePane === id ? 'page' : undefined}
             className={cn(
-              'h-12 flex-1 text-sm font-medium transition-colors',
+              'relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
               mobilePane === id ? 'text-[var(--text)]' : 'text-[var(--faint)]'
             )}
           >
-            {label}
+            {mobilePane === id && (
+              <span className="absolute inset-x-8 top-0 h-0.5 rounded-full bg-[var(--accent)]" />
+            )}
+            <Icon className="size-5" strokeWidth={1.75} />
+            <span>{label}</span>
           </button>
         ))}
       </nav>

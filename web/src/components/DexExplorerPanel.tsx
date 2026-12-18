@@ -151,7 +151,7 @@ export function DexExplorerPanel({
           }}
           style={{ paddingLeft: `${depth * 14 + 8}px` }}
           className={cn(
-            'group flex cursor-pointer items-center justify-between gap-2 rounded-lg py-1.5 pr-2.5 text-xs transition-colors',
+            'group flex cursor-pointer items-center justify-between gap-2 rounded-lg py-1.5 pr-2.5 text-xs transition-colors max-md:py-2.5',
             isSelected
               ? 'bg-[var(--accent)]/15 text-[var(--text)]'
               : 'text-[var(--text)]/90 hover:bg-[var(--panel-subtle)]'
@@ -165,7 +165,7 @@ export function DexExplorerPanel({
                   e.stopPropagation();
                   toggleExpand(nodeKey);
                 }}
-                className="grid size-4 shrink-0 place-items-center text-[var(--faint)] hover:text-[var(--text)]"
+                className="grid size-4 shrink-0 place-items-center text-[var(--faint)] hover:text-[var(--text)] max-md:size-8"
               >
                 {isOpen ? (
                   <ChevronDown className="size-3.5" />
@@ -216,7 +216,7 @@ export function DexExplorerPanel({
             variant="secondary"
             onClick={onScan}
             disabled={!chat.connected || scanning}
-            className="h-7.5 px-2.5"
+            className="h-7.5 px-2.5 max-md:h-10"
           >
             <RefreshCw className={cn('size-3', scanning && 'animate-spin')} />
             <span>สแกนใหม่</span>
@@ -307,7 +307,7 @@ export function DexExplorerPanel({
                     });
                   }}
                   title="คัดลอก Path"
-                  className="grid size-6.5 place-items-center rounded-md border border-[var(--line-strong)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)]"
+                  className="grid size-6.5 place-items-center rounded-md border border-[var(--line-strong)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)] max-md:size-9"
                 >
                   {copiedPath ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
                 </button>
@@ -315,7 +315,7 @@ export function DexExplorerPanel({
                   type="button"
                   onClick={() => onAskAiAboutNode(selected.node)}
                   title="ส่ง Instance นี้ให้ AI วิเคราะห์"
-                  className="inline-flex h-6.5 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/15 px-2 text-[10.5px] font-medium text-sky-300 hover:bg-sky-500/25"
+                  className="inline-flex h-6.5 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/15 px-2 text-[10.5px] font-medium text-sky-300 hover:bg-sky-500/25 max-md:h-9 max-md:px-3 max-md:text-xs"
                 >
                   <Sparkles className="size-3" />
                   <span>ถาม AI</span>
