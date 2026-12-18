@@ -8,6 +8,8 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -95,3 +97,12 @@ jobs:
         with:
           name: ryzex-dex-ai-apk
           path: android/app/build/outputs/apk/release/*.apk
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/release/*.apk ryzex-dex-ai.apk
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ryzex-dex-ai.apk
