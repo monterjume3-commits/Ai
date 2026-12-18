@@ -1,0 +1,54 @@
+[package]
+name = "ryzex-dex-ai"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Ryzex DEX AI — Native Rust Desktop Roblox DEX Explorer + Multi-Provider AI & OpenCode Workspace"
+
+[lib]
+name = "ryzex_android"
+path = "src/android.rs"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "ryzex-dex-ai"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+axum = { version = "0.8", features = ["json", "macros"] }
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+futures-util = "0.3"
+hex = "0.4"
+mime_guess = "2"
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "gzip", "deflate"] }
+rusqlite = { version = "0.34", features = ["bundled"] }
+rust-embed = "8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.44", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = "0.7"
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = "2.5"
+uuid = { version = "1.16", features = ["v4", "serde"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+clap = { version = "4.5", features = ["derive"] }
+dirs = "6.0"
+open = "5.3"
+rfd = "0.15"
+tao = "0.38"
+wry = "0.58"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"
