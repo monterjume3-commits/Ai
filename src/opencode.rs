@@ -222,6 +222,7 @@ pub async fn run_opencode_turn<F>(
     attachments: &[AttachmentItem],
     pinned_skill_ids: &[String],
     model: &str,
+    normal_chat: bool,
     cancel: CancellationToken,
     mut on_delta: F,
 ) -> Result<OpenCodeTurnOutput>
@@ -256,7 +257,7 @@ where
     let root_ids: Vec<String> = root_skills.iter().map(|s| s.id.clone()).collect();
     let linked_refs = crate::store::resolve_linked_skills(&root_ids, &all_skills);
 
-    if !root_skills.is_empty() {
+    if !normal_chat && !root_skills.is_empty() {
         let mut sk_md = String::from("# Enabled Workspace Skills\n");
         for sk in &root_skills {
             sk_md.push_str(&format!("\n## {}\n", sk.name.trim()));
@@ -300,7 +301,7 @@ where
             attached_files.push(compact_path);
         }
     }
-    if settings.include_snapshot_in_prompt {
+    if !normal_chat && settings.include_snapshot_in_prompt {
         let mut ctx_text = String::new();
         ctx_text.push_str("# Ryzex DEX AI Runtime Context\n");
         if let Some(ref g) = chat.game {
@@ -401,10 +402,14 @@ where
         args.push(f.to_string_lossy().to_string());
     }
 
-    let final_prompt = format!(
-        "[Ryzex DEX AI Workspace] ตอบเป็นภาษาไทย (หรือภาษาเดียวกับผู้ใช้) หากมีโค้ด Luau ให้ครอบด้วย ```lua\n\n{}",
-        user_prompt
-    );
+    let final_prompt = if normal_chat {
+        format!("You are a helpful general-purpose AI assistant. Respond in Thai unless the user writes in another language. Do not assume Roblox context.\n\n{}", user_prompt)
+    } else {
+        format!(
+            "[Ryzex DEX AI Workspace] ตอบเป็นภาษาไทย (หรือภาษาเดียวกับผู้ใช้) หากมีโค้ด Luau ให้ครอบด้วย ```lua\n\n{}",
+            user_prompt
+        )
+    };
     // Stop variadic `-f` flag from swallowing the positional prompt as a file path
     args.push("--".to_string());
     args.push(final_prompt);

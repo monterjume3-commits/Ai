@@ -22,7 +22,6 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.content.pm.ServiceInfo
-import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -87,7 +86,7 @@ class FloatingChatService : Service() {
                 setStroke(dp(2), Color.WHITE)
             }
             elevation = dp(8).toFloat()
-            setOnClickListener { showPanel() }
+            isClickable = true
         }
         val p = WindowManager.LayoutParams(dp(58), dp(58), overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -108,8 +107,10 @@ class FloatingChatService : Service() {
                         val dx = (event.rawX - downX).toInt()
                         val dy = (event.rawY - downY).toInt()
                         if (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5)) moved = true
-                        p.x = startX + dx; p.y = startY + dy
-                        wm.updateViewLayout(view, p)
+                        val bounds = resources.displayMetrics
+                        p.x = (startX + dx).coerceIn(0, (bounds.widthPixels - dp(58)).coerceAtLeast(0))
+                        p.y = (startY + dy).coerceIn(0, (bounds.heightPixels - dp(58)).coerceAtLeast(0))
+                        try { wm.updateViewLayout(view, p) } catch (_: Exception) { }
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
@@ -160,7 +161,7 @@ class FloatingChatService : Service() {
             textSize = 25f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setOnClickListener { hidePanel(); stopSelf() }
+            setOnClickListener { hidePanel() }
         }
         header.addView(close, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END).apply { rightMargin = dp(48) })
 
@@ -177,8 +178,9 @@ class FloatingChatService : Service() {
         root.addView(wv, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(48) })
 
         val metrics = resources.displayMetrics
-        val width = min((metrics.widthPixels * 0.94f).toInt(), dp(520))
-        val height = max((metrics.heightPixels * 0.68f).toInt(), dp(360))
+        val width = min((metrics.widthPixels * 0.94f).toInt(), dp(520)).coerceAtLeast(dp(220))
+        val availableHeight = (metrics.heightPixels - dp(48)).coerceAtLeast(dp(240))
+        val height = min((availableHeight * 0.82f).toInt(), availableHeight).coerceAtLeast(dp(220))
         val params = WindowManager.LayoutParams(width, height, overlayType(),
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT).apply {

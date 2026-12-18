@@ -365,6 +365,8 @@ struct SendMessageBody {
     model: Option<String>,
     #[serde(default)]
     skill_ids: Vec<String>,
+    #[serde(default)]
+    chat_mode: String,
 }
 
 fn normalize_skill_slug(s: &str) -> String {
@@ -669,6 +671,7 @@ async fn send_message(
         effective_prompt,
         body.attachments,
         effective_skill_ids,
+        body.chat_mode == "normal",
         None,
     );
 
@@ -682,6 +685,8 @@ struct ResumeBody {
     message_id: Option<String>,
     #[serde(default)]
     skill_ids: Vec<String>,
+    #[serde(default)]
+    chat_mode: String,
 }
 
 struct ResumeSeed {
@@ -830,6 +835,7 @@ async fn resume_generation(
             last_user.content.clone(),
             last_user.attachments.clone(),
             req.skill_ids,
+            req.chat_mode == "normal",
             None,
         );
         return Json(json!({ "ok": true, "resumed": true, "message": last_user })).into_response();
@@ -909,6 +915,7 @@ async fn resume_generation(
         last_user_text,
         Vec::new(),
         req.skill_ids,
+        req.chat_mode == "normal",
         Some(seed),
     );
 
@@ -926,6 +933,7 @@ fn spawn_ai_turn(
     user_text: String,
     attachments: Vec<AttachmentItem>,
     pinned_skill_ids: Vec<String>,
+    normal_chat: bool,
     resume_seed: Option<ResumeSeed>,
 ) {
     let (run_id, cancel) = state.register_run(&chat_id);
@@ -1062,6 +1070,7 @@ fn spawn_ai_turn(
                     &attachments,
                     &pinned_skill_ids,
                     &model,
+                    normal_chat,
                     cancel.clone(),
                     move |delta| {
                         {
@@ -1082,7 +1091,9 @@ fn spawn_ai_turn(
                 match bg_state.store.get_provider(&provider_id).ok().flatten() {
                     Some(prov) => {
                         let skills = bg_state.store.list_skills().unwrap_or_default();
-                        let mut sys = if settings.include_snapshot_in_prompt {
+                        let mut sys = if normal_chat {
+                            "You are a helpful general-purpose AI assistant. Respond in Thai unless the user writes in another language. Answer conversationally and accurately. Do not assume Roblox context, do not invoke Roblox tools, and do not claim to inspect a game unless explicitly asked and the relevant connection is available.".to_string()
+                        } else if settings.include_snapshot_in_prompt {
                             build_roblox_system_prompt(
                                 &chat,
                                 snapshot.as_ref(),

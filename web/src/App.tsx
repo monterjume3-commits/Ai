@@ -133,6 +133,8 @@ export function App() {
   const [settings, setSettings] = React.useState<AppSettings>(DEFAULT_SETTINGS);
   const [opencode, setOpencode] = React.useState<OpenCodeStatus>(DEFAULT_OPENCODE);
   const [serverPort, setServerPort] = React.useState<number>(18840);
+  const [normalChat, setNormalChat] = React.useState(false);
+  const normalChatRef = React.useRef(false);
 
   const [mobilePane, setMobilePane] = React.useState<'chats' | 'chat' | 'dex'>('chat');
   const isMobile = useIsMobile();
@@ -229,6 +231,7 @@ export function App() {
             provider_id: providerId,
             model,
             skill_ids: pinnedSkillIdsRef.current,
+            chat_mode: normalChatRef.current ? 'normal' : 'roblox',
           }),
         });
         // Synchronous slash commands (e.g. queued /compact) finish immediately without an AI stream
@@ -983,6 +986,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
           provider_id: providerId,
           model,
           skill_ids: pinnedSkillIdsRef.current,
+          chat_mode: normalChatRef.current ? 'normal' : 'roblox',
           ...(messageId ? { message_id: messageId } : {}),
         }),
       });
@@ -1170,13 +1174,28 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
               {activeChat?.title || 'Roblox Chat'}
             </h1>
             <p className="truncate text-[11px] text-[var(--faint)]">
-              {activeChat?.connected
-                ? 'เชื่อมต่อแล้ว — AI วิเคราะห์ Runtime ของแชทนี้ได้'
-                : 'รอการเชื่อมต่อ — รันสคริปต์ Connector เพื่อเชื่อม DataModel เข้ากับแชทนี้'}
+              {normalChat
+                ? 'สนทนาทั่วไป — ไม่ใช้เครื่องมือหรือบริบท Roblox'
+                : activeChat?.connected
+                  ? 'เชื่อมต่อแล้ว — AI วิเคราะห์ Runtime ของแชทนี้ได้'
+                  : 'รอการเชื่อมต่อ — รันสคริปต์ Connector เพื่อเชื่อม DataModel เข้ากับแชทนี้'}
             </p>
           </div>
 
           <div className="ryzex-header-tools flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !normalChatRef.current;
+                normalChatRef.current = next;
+                setNormalChat(next);
+              }}
+              aria-pressed={normalChat}
+              title="สลับระหว่างแชททั่วไปกับโหมดผู้ช่วย Roblox"
+              className="rounded-lg border border-[var(--line-strong)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--panel-subtle)]"
+            >
+              {normalChat ? 'แชททั่วไป' : 'โหมด Roblox'}
+            </button>
             <div className="flex items-center max-md:hidden">
               <SkillPicker
                 skills={skills}
