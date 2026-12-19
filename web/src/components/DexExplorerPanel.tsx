@@ -230,7 +230,7 @@ export function DexExplorerPanel({
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="inline-flex items-center gap-1 text-[var(--faint)]">
             <Download className="size-3" />
-            โหลดแมพ
+            <span className="max-md:sr-only">โหลดแมพ</span>
           </span>
           {(['json', 'csv', 'txt'] as const).map((fmt) => (
             <a
@@ -268,8 +268,8 @@ export function DexExplorerPanel({
         </div>
 
         {/* Search + ClassName Filter */}
-        <div className="space-y-2 pt-0.5">
-          <div className="relative">
+        <div className="space-y-2 pt-0.5 max-md:flex max-md:items-center max-md:gap-2 max-md:space-y-0">
+          <div className="relative max-md:min-w-0 max-md:flex-1">
             <Search
               className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[var(--faint)]"
               strokeWidth={1.75}
@@ -286,7 +286,7 @@ export function DexExplorerPanel({
           <select
             value={classFilter}
             onChange={(e) => setClassFilter(e.target.value)}
-            className="h-8.5 w-full rounded-lg border border-[var(--line-strong)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+            className="h-8.5 w-full rounded-lg border border-[var(--line-strong)] bg-[var(--bg)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none max-md:w-[34%] max-md:shrink-0"
           >
             <option value="">ทุก ClassName</option>
             {classNames.map((cnName) => (

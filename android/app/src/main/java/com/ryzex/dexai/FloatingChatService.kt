@@ -35,11 +35,13 @@ class FloatingChatService : Service() {
     private var port: Int = -1
     private var panelMaximized = false
     private var bubbleParams: WindowManager.LayoutParams? = null
+    @Volatile internal var appInForeground = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         startAsForeground()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         Thread {
@@ -126,7 +128,13 @@ class FloatingChatService : Service() {
             wm.addView(v, p)
             bubble = v
             bubbleParams = p
+            applyBubbleVisibility()
         } catch (_: Exception) { }
+    }
+
+    /** The bubble is for use over other apps; hide it while this app is on screen or the panel is open. */
+    internal fun applyBubbleVisibility() {
+        bubble?.visibility = if (panel != null || appInForeground) View.GONE else View.VISIBLE
     }
 
     private fun showPanel() {
@@ -231,10 +239,11 @@ class FloatingChatService : Service() {
         panelMaximized = false
         webView?.destroy()
         webView = null
-        bubble?.visibility = View.VISIBLE
+        applyBubbleVisibility()
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         hidePanel()
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         bubble = null
@@ -245,5 +254,16 @@ class FloatingChatService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.ryzex.dexai.FLOATING_STOP"
+
+        @Volatile private var instance: FloatingChatService? = null
+
+        /** Called by MainActivity: true while the app is on screen (bubble hidden), false when it leaves. */
+        fun setAppInForeground(inForeground: Boolean) {
+            val s = instance ?: return
+            android.os.Handler(s.mainLooper).post {
+                s.appInForeground = inForeground
+                s.applyBubbleVisibility()
+            }
+        }
     }
 }

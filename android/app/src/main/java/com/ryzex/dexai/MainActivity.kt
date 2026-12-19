@@ -132,6 +132,16 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        FloatingChatService.setAppInForeground(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        FloatingChatService.setAppInForeground(false)
+    }
+
     private fun startFloatingChat() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) return
         val intent = Intent(this, FloatingChatService::class.java)

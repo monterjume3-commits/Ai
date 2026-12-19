@@ -183,6 +183,10 @@ pub struct LocalAiConfig {
     pub extra_args: String,
 }
 
+/// Upper bound accepted for the context length (tokens). Larger values need a lot of RAM
+/// for the KV cache, so the UI warns before the user picks them.
+pub const MAX_CTX: u32 = 131072;
+
 fn default_ctx() -> u32 {
     4096
 }
@@ -260,7 +264,7 @@ fn load_config(state: &AppState) -> LocalAiConfig {
 
 /// Context window (tokens) the managed llama-server is configured with.
 pub fn configured_ctx(state: &AppState) -> u32 {
-    load_config(state).ctx.clamp(512, 32768)
+    load_config(state).ctx.clamp(512, MAX_CTX)
 }
 
 fn save_config(state: &AppState, cfg: &LocalAiConfig) -> std::io::Result<()> {
@@ -350,7 +354,7 @@ pub fn build_args(model: &Path, cfg: &LocalAiConfig, port: u16) -> Vec<String> {
         "--port".into(),
         port.to_string(),
         "-c".into(),
-        cfg.ctx.clamp(512, 32768).to_string(),
+        cfg.ctx.clamp(512, MAX_CTX).to_string(),
         "-t".into(),
         threads.to_string(),
         "--parallel".into(),
@@ -704,7 +708,7 @@ async fn config_route(State(state): State<AppState>, Json(body): Json<ConfigBody
         }
     }
     if let Some(c) = body.ctx {
-        cfg.ctx = c.clamp(512, 32768);
+        cfg.ctx = c.clamp(512, MAX_CTX);
     }
     if let Some(t) = body.threads {
         cfg.threads = t.min(32);
@@ -890,7 +894,11 @@ mod tests {
         let a = build_args(Path::new("/m/x.gguf"), &cfg, 18080);
         assert_eq!(&a[0..2], ["-m", "/m/x.gguf"]);
         assert!(a.windows(2).any(|w| w == ["--host", "127.0.0.1"]));
-        assert!(a.windows(2).any(|w| w == ["-c", "32768"]));
+        // Values above the cap are clamped to MAX_CTX; values below it pass through untouched.
+        assert!(a.windows(2).any(|w| w == ["-c", "131072"]));
+        let cfg = LocalAiConfig { ctx: 65_536, ..cfg };
+        let a = build_args(Path::new("/m/x.gguf"), &cfg, 18080);
+        assert!(a.windows(2).any(|w| w == ["-c", "65536"]));
         assert!(a.contains(&"--jinja".to_string()));
         assert_eq!(&a[a.len() - 2..], ["--flash-attn", "on"]);
     }

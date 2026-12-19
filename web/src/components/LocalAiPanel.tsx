@@ -63,6 +63,12 @@ function fmtBytes(n: number): string {
   return `${Math.round(n / 1024)} KB`;
 }
 
+const CTX_OPTIONS = [2048, 4096, 8192, 16384, 32768, 65536, 131072];
+
+function fmtCtx(v: number): string {
+  return v >= 1024 ? `${v.toLocaleString()} (${Math.round(v / 1024)}K)` : String(v);
+}
+
 const inputCls =
   'h-9 w-full rounded-lg border border-[var(--line-strong)] bg-[var(--bg)] px-3 text-xs text-[var(--text)]';
 
@@ -317,7 +323,7 @@ export function LocalAiPanel({
           return (
             <div
               key={c.id}
-              className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line-strong)] bg-[var(--card)] p-3"
+              className="flex flex-col gap-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--card)] p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
             >
               <div className="min-w-0">
                 <div className="truncate text-xs font-semibold text-[var(--text)]">{c.name}</div>
@@ -332,12 +338,12 @@ export function LocalAiPanel({
                 </div>
               </div>
               {have ? (
-                <Button size="sm" variant="secondary" onClick={() => void handleSelect(c.file)} disabled={busy || st.config.model === c.file}>
+                <Button size="sm" variant="secondary" className="w-full sm:w-auto" onClick={() => void handleSelect(c.file)} disabled={busy || st.config.model === c.file}>
                   <Check className="size-3.5" />
                   <span>{st.config.model === c.file ? 'ใช้อยู่' : 'ใช้ตัวนี้'}</span>
                 </Button>
               ) : (
-                <Button size="sm" variant="primary" onClick={() => void handleDownload({ id: c.id })} disabled={busy || dl.active}>
+                <Button size="sm" variant="primary" className="w-full sm:w-auto" onClick={() => void handleDownload({ id: c.id })} disabled={busy || dl.active}>
                   <Download className="size-3.5" />
                   <span>ดาวน์โหลด</span>
                 </Button>
@@ -402,22 +408,28 @@ export function LocalAiPanel({
       {/* Settings */}
       <div className="space-y-3 rounded-2xl border border-[var(--line-strong)] bg-[var(--card)] p-4">
         <div className="text-xs font-semibold text-[var(--muted)]">ตั้งค่าขั้นสูง (มีผลตอนกดเริ่ม)</div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 items-start gap-3">
           <label className="space-y-1">
             <div className="text-[11px] text-[var(--muted)]">Context (token)</div>
             <select value={ctx} onChange={(e) => setCtx(Number(e.target.value))} className={inputCls}>
-              {[2048, 4096, 8192, 16384].map((v) => (
+              {(CTX_OPTIONS.includes(ctx) ? CTX_OPTIONS : [...CTX_OPTIONS, ctx].sort((a, b) => a - b)).map((v) => (
                 <option key={v} value={v}>
-                  {v}
+                  {fmtCtx(v)}
                 </option>
               ))}
             </select>
           </label>
           <label className="space-y-1">
-            <div className="text-[11px] text-[var(--muted)]">เธรด (0 = อัตโนมัติ ตอนนี้ {st.auto_threads})</div>
-            <input type="number" min={0} max={32} value={threads} onChange={(e) => setThreads(Number(e.target.value) || 0)} className={inputCls} />
+            <div className="text-[11px] text-[var(--muted)]">เธรด</div>
+            <input type="number" min={0} max={32} value={threads} onChange={(e) => setThreads(Math.min(32, Math.max(0, Number(e.target.value) || 0)))} className={inputCls} />
+            <div className="text-[10.5px] text-[var(--faint)]">0 = อัตโนมัติ (ตอนนี้ {st.auto_threads})</div>
           </label>
         </div>
+        {ctx >= 32768 && (
+          <div className="rounded-lg bg-amber-500/10 px-3 py-2 text-[10.5px] leading-relaxed text-amber-300">
+            Context 32K ขึ้นไปกินแรมเพิ่มมาก (โมเดลระดับ 4B ที่ 32K อาจเพิ่มราว 4–5 GB) และโมเดลต้องรองรับความยาวนี้ ถ้าแอปปิดเองตอนกดเริ่ม ให้ลดค่านี้ลง
+          </div>
+        )}
         <label className="block space-y-1">
           <div className="text-[11px] text-[var(--muted)]">อาร์กิวเมนต์เพิ่มเติมของ llama-server</div>
           <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="เว้นว่างได้" className={inputCls} />
