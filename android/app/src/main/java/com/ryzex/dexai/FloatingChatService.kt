@@ -33,6 +33,7 @@ class FloatingChatService : Service() {
     private var panel: FrameLayout? = null
     private var webView: WebView? = null
     private var port: Int = -1
+    private var panelMaximized = false
     private var bubbleParams: WindowManager.LayoutParams? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -147,7 +148,7 @@ class FloatingChatService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), 0, 0, 0)
         }
-        header.addView(title, FrameLayout.LayoutParams(0, dp(48)).apply { width = 0; height = dp(48); gravity = Gravity.START; marginEnd = dp(100) })
+        header.addView(title, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(48), Gravity.START).apply { marginEnd = dp(144) })
         val minimize = TextView(this).apply {
             text = "—"
             textSize = 22f
@@ -164,23 +165,37 @@ class FloatingChatService : Service() {
             setOnClickListener { hidePanel() }
         }
         header.addView(close, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END).apply { rightMargin = dp(48) })
+        // Toggle between the normal window and full screen: the chat list is cramped
+        // in a window, so one tap gives it the whole screen.
+        val maximize = TextView(this).apply {
+            text = "□"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setOnClickListener { toggleMaximize() }
+        }
+        header.addView(maximize, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END).apply { rightMargin = dp(96) })
 
         val wv = WebView(this).apply {
             setBackgroundColor(Color.rgb(15, 16, 18))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            // Slightly smaller text so more of the conversation fits in the window.
+            settings.textZoom = 90
             webChromeClient = WebChromeClient()
-            loadUrl("http://127.0.0.1:$port/")
+            // ?overlay=1 switches the web UI to a compact layout (see index.css).
+            loadUrl("http://127.0.0.1:$port/?overlay=1")
         }
         webView = wv
         root.addView(header, FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP))
         root.addView(wv, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(48) })
 
+        panelMaximized = false
         val metrics = resources.displayMetrics
-        val width = min((metrics.widthPixels * 0.94f).toInt(), dp(520)).coerceAtLeast(dp(220))
+        val width = min(metrics.widthPixels - dp(8), dp(560)).coerceAtLeast(dp(220))
         val availableHeight = (metrics.heightPixels - dp(48)).coerceAtLeast(dp(240))
-        val height = min((availableHeight * 0.82f).toInt(), availableHeight).coerceAtLeast(dp(220))
+        val height = min((availableHeight * 0.94f).toInt(), availableHeight).coerceAtLeast(dp(220))
         val params = WindowManager.LayoutParams(width, height, overlayType(),
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT).apply {
@@ -194,9 +209,26 @@ class FloatingChatService : Service() {
         } catch (_: Exception) { wv.destroy(); webView = null }
     }
 
+    private fun toggleMaximize() {
+        val view = panel ?: return
+        val p = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val metrics = resources.displayMetrics
+        panelMaximized = !panelMaximized
+        if (panelMaximized) {
+            p.width = WindowManager.LayoutParams.MATCH_PARENT
+            p.height = WindowManager.LayoutParams.MATCH_PARENT
+        } else {
+            val availableHeight = (metrics.heightPixels - dp(48)).coerceAtLeast(dp(240))
+            p.width = min(metrics.widthPixels - dp(8), dp(560)).coerceAtLeast(dp(220))
+            p.height = min((availableHeight * 0.94f).toInt(), availableHeight).coerceAtLeast(dp(220))
+        }
+        try { wm.updateViewLayout(view, p) } catch (_: Exception) { }
+    }
+
     private fun hidePanel() {
         panel?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         panel = null
+        panelMaximized = false
         webView?.destroy()
         webView = null
         bubble?.visibility = View.VISIBLE

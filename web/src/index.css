@@ -317,3 +317,8 @@
     -webkit-tap-highlight-color: transparent;
   }
 }
+
+/* Android floating window (?overlay=1): drop secondary text so the chat list gets the space. */
+.ryzex-overlay .ryzex-overlay-hide {
+  display: none !important;
+}

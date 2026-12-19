@@ -1124,7 +1124,13 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
   };
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]">
+    <div
+      className={cn(
+        'flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]',
+        // The Android floating window loads the UI with ?overlay=1: compact chrome, bigger chat area.
+        new URLSearchParams(window.location.search).has('overlay') && 'ryzex-overlay',
+      )}
+    >
       <div className="ryzex-titlebar shrink-0">
         <MacTitlebar
           title={activeChat ? `${activeChat.title} — Ryzex DEX AI` : 'Ryzex DEX AI'}
@@ -1173,7 +1179,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
             <h1 className="truncate text-sm font-semibold text-[var(--text)]">
               {activeChat?.title || 'Roblox Chat'}
             </h1>
-            <p className="truncate text-[11px] text-[var(--faint)]">
+            <p className="ryzex-overlay-hide truncate text-[11px] text-[var(--faint)]">
               {normalChat
                 ? 'สนทนาทั่วไป — ไม่ใช้เครื่องมือหรือบริบท Roblox'
                 : activeChat?.connected
@@ -1979,7 +1985,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                 </div>
               </div>
 
-              <div className="text-center text-[10.5px] text-[var(--faint)]">
+              <div className="ryzex-overlay-hide text-center text-[10.5px] text-[var(--faint)]">
                 AI อาจสร้างโค้ดผิดพลาดได้ โปรดตรวจสอบก่อนกดรัน — รันโลคอลด้วย Rust + SQLite
               </div>
             </div>
