@@ -1093,6 +1093,16 @@ fn spawn_ai_turn(
                         let skills = bg_state.store.list_skills().unwrap_or_default();
                         let mut sys = if normal_chat {
                             "You are a helpful general-purpose AI assistant. Respond in Thai unless the user writes in another language. Answer conversationally and accurately. Do not assume Roblox context, do not invoke Roblox tools, and do not claim to inspect a game unless explicitly asked and the relevant connection is available.".to_string()
+                        } else if crate::ai::is_local_provider(&prov) {
+                            // Small on-device model: short prompt, no skill catalogue.
+                            crate::ai::build_lite_system_prompt(
+                                &chat,
+                                if settings.include_snapshot_in_prompt {
+                                    snapshot.as_ref()
+                                } else {
+                                    None
+                                },
+                            )
                         } else if settings.include_snapshot_in_prompt {
                             build_roblox_system_prompt(
                                 &chat,
@@ -1112,7 +1122,12 @@ fn spawn_ai_turn(
                                 &pinned_skill_ids,
                             )
                         };
-                        sys.push_str(&crate::memory::memory_prompt_for_chat(&bg_state, &chat));
+                        let mem_prompt = crate::memory::memory_prompt_for_chat(&bg_state, &chat);
+                        if crate::ai::is_local_provider(&prov) && mem_prompt.chars().count() > 1200 {
+                            sys.push_str(&mem_prompt.chars().take(1200).collect::<String>());
+                        } else {
+                            sys.push_str(&mem_prompt);
+                        }
                         let st_delta = bg_state.clone();
                         let cid_delta = chat_id.clone();
                         let draft_delta = draft.clone();

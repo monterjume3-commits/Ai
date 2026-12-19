@@ -2,7 +2,8 @@ use crate::models::{AttachmentItem, ChatSummary, MessageRecord, ProviderConfig, 
 use crate::state::AppState;
 use crate::tools::{
     describe_tool_action, execute_tool, parse_plan_steps, tool_definitions_anthropic,
-    tool_definitions_openai, PlanStep, ToolCallRequest, ToolExecutionRecord,
+    tool_definitions_lite_openai, tool_definitions_openai, PlanStep, ToolCallRequest,
+    ToolExecutionRecord,
 };
 use anyhow::{anyhow, Context, Result};
 use futures_util::StreamExt;
@@ -420,6 +421,153 @@ pub fn build_roblox_system_prompt(
         prompt.push_str("\nNo live DataModel snapshot has been captured yet.\n");
     }
     prompt
+}
+
+/// True for the managed on-device llama-server (small context, small models).
+pub fn is_local_provider(prov: &ProviderConfig) -> bool {
+    prov.id == crate::localai::PROVIDER_ID
+}
+
+/// Short system prompt for small local models: no skill catalogue, no long tool
+/// guide, and only a brief snapshot preview, so most of the context stays free.
+pub fn build_lite_system_prompt(chat: &ChatSummary, snapshot: Option<&Value>) -> String {
+    let mut prompt = String::from(
+        "You are Ryzex DEX AI, a Roblox Luau assistant running on a small on-device model. \
+Reply in Thai unless the user writes in another language.\n\
+Rules:\n\
+- Keep answers short and finished. Never show chain-of-thought or self-talk.\n\
+- Call a tool only when you need real data from the connected game, and at most 3 tool calls before answering.\n\
+- Never invent instance paths, remotes or properties. If you do not know, say so.\n\
+- When you write code, give one complete runnable ```lua block.\n\
+Tools: get_session_info, search_instances, inspect_instance, inspect_live_path, inspect_live_player, list_live_remotes.\n",
+    );
+    if let Some(ref game) = chat.game {
+        prompt.push_str(&format!(
+            "\nConnected game: {} (PlaceId: {}, creator: {})\n",
+            game.name, game.place_id, game.creator
+        ));
+    }
+    if let Some(ref player) = chat.player {
+        prompt.push_str(&format!(
+            "Player: {} (@{}, UserId: {})\n",
+            player.display_name, player.username, player.user_id
+        ));
+    }
+    if let Some(snap) = snapshot {
+        prompt.push_str("\nDataModel snapshot preview (use tools for details):\n");
+        prompt.push_str(&summarize_snapshot_for_llm(snap, 25));
+    }
+    prompt
+}
+
+/// Rough size of one chat message in characters (text + tool-call arguments).
+fn message_chars(m: &Value) -> usize {
+    let mut n = match &m["content"] {
+        Value::String(s) => s.chars().count(),
+        Value::Array(parts) => parts
+            .iter()
+            .map(|p| p["text"].as_str().map(|t| t.chars().count()).unwrap_or(0))
+            .sum(),
+        _ => 0,
+    };
+    if let Some(calls) = m["tool_calls"].as_array() {
+        n += calls
+            .iter()
+            .map(|c| c.to_string().chars().count())
+            .sum::<usize>();
+    }
+    n + 16
+}
+
+fn shrink_message_content(m: &mut Value, max_chars: usize) {
+    let shrunk = m["content"]
+        .as_str()
+        .filter(|s| s.chars().count() > max_chars)
+        .map(|s| {
+            let head: String = s.chars().take(max_chars).collect();
+            format!("{head}\n... [ตัดให้สั้นลงอัตโนมัติ] ...")
+        });
+    if let Some(s) = shrunk {
+        m["content"] = Value::String(s);
+    }
+}
+
+const TRIM_NOTE: &str = "\n\n[ระบบ: ประวัติเก่าบางส่วนถูกตัดออกอัตโนมัติเพื่อให้พอดี context ของโมเดลในเครื่อง ถ้าต้องใช้ข้อมูลเดิมให้ถามผู้ใช้หรือเรียก tool ใหม่]";
+
+/// Keeps `messages` within `budget_chars` by dropping the oldest whole turns,
+/// then shrinking tool output. `messages[0]` is the system prompt and
+/// `*protect_from` is the index of the user message being answered; neither it
+/// nor anything after it is dropped. Returns how many messages were dropped.
+fn fit_messages_to_budget(
+    messages: &mut Vec<Value>,
+    budget_chars: usize,
+    protect_from: &mut usize,
+) -> usize {
+    fn total(msgs: &[Value]) -> usize {
+        msgs.iter().map(message_chars).sum()
+    }
+    if total(messages) <= budget_chars {
+        return 0;
+    }
+
+    let mut dropped = 0usize;
+
+    // 1) Drop the oldest turns (index 1 up to the next user message).
+    while total(messages) > budget_chars {
+        let next_user = messages
+            .iter()
+            .enumerate()
+            .skip(2)
+            .find(|(_, m)| m["role"].as_str() == Some("user"))
+            .map(|(i, _)| i);
+        match next_user {
+            Some(cut) if cut <= *protect_from => {
+                messages.drain(1..cut);
+                dropped += cut - 1;
+                *protect_from -= cut - 1;
+            }
+            _ => break,
+        }
+    }
+
+    // 2) Shrink tool outputs: older ones hard, the newest two gently.
+    if total(messages) > budget_chars {
+        let tool_idx: Vec<usize> = messages
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| (m["role"].as_str() == Some("tool")).then_some(i))
+            .collect();
+        let keep_recent = tool_idx.len().saturating_sub(2);
+        for &i in &tool_idx[..keep_recent] {
+            shrink_message_content(&mut messages[i], 500);
+        }
+        if total(messages) > budget_chars {
+            for &i in &tool_idx[keep_recent..] {
+                shrink_message_content(&mut messages[i], 1500);
+            }
+        }
+    }
+
+    // 3) Last resort: cut the system prompt itself.
+    if total(messages) > budget_chars {
+        let sys_budget = (budget_chars / 2).max(800);
+        shrink_message_content(&mut messages[0], sys_budget);
+    }
+
+    if dropped > 0 {
+        let already = messages[0]["content"]
+            .as_str()
+            .is_some_and(|s| s.contains("ประวัติเก่าบางส่วนถูกตัดออก"));
+        if !already {
+            let with_note = messages[0]["content"]
+                .as_str()
+                .map(|s| format!("{s}{TRIM_NOTE}"));
+            if let Some(n) = with_note {
+                messages[0]["content"] = Value::String(n);
+            }
+        }
+    }
+    dropped
 }
 
 pub fn summarize_snapshot_for_llm(snapshot: &Value, max_lines: usize) -> String {
@@ -1126,7 +1274,29 @@ where
         .unwrap_or("");
     let user_is_thai = has_thai(last_user_text);
 
-    let tools = tool_definitions_openai();
+    let local = is_local_provider(prov);
+    let tools = if local {
+        tool_definitions_lite_openai()
+    } else {
+        tool_definitions_openai()
+    };
+    // Small local models: keep the request inside the llama-server context window.
+    // ~2.5 chars per token is a conservative guess for mixed Thai/English/JSON.
+    let local_budget_chars: Option<usize> = if local {
+        let ctx = crate::localai::configured_ctx(state) as usize;
+        let reserve_out = (ctx / 4).clamp(384, 1024);
+        let tools_chars = serde_json::to_string(&tools)
+            .map(|s| s.chars().count())
+            .unwrap_or(0);
+        let input_chars = ctx.saturating_sub(reserve_out) * 5 / 2;
+        Some(input_chars.saturating_sub(tools_chars).max(1500))
+    } else {
+        None
+    };
+    let mut protect_from = messages
+        .iter()
+        .rposition(|m| m["role"].as_str() == Some("user"))
+        .unwrap_or(1);
     let mut tools_enabled = true;
     let mut prefer_stream = true;
     let mut all_text = String::new();
@@ -1159,6 +1329,17 @@ where
 
         if round >= 5 {
             compact_old_tool_messages(&mut messages);
+        }
+        if let Some(budget) = local_budget_chars {
+            let dropped = fit_messages_to_budget(&mut messages, budget, &mut protect_from);
+            if dropped > 0 {
+                on_tool(AgentToolEvent::Status {
+                    phase: "thinking".into(),
+                    label: format!(
+                        "ตัดประวัติเก่า {dropped} ข้อความอัตโนมัติให้พอดี context..."
+                    ),
+                });
+            }
         }
         let mut think_filter = ThinkStreamFilter::new();
         let mut round_streamed_any = false;
@@ -2524,5 +2705,65 @@ fn truncate_err(s: &str) -> String {
         format!("{prefix}...")
     } else {
         trimmed.to_string()
+    }
+}
+
+#[cfg(test)]
+mod local_budget_tests {
+    use super::*;
+
+    fn msg(role: &str, len: usize) -> Value {
+        json!({ "role": role, "content": "x".repeat(len) })
+    }
+
+    #[test]
+    fn fit_drops_oldest_turns_but_keeps_current_question() {
+        let mut messages = vec![
+            msg("system", 100),
+            msg("user", 1000),
+            msg("assistant", 1000),
+            msg("user", 1000),
+            msg("assistant", 1000),
+            msg("user", 200),
+        ];
+        let mut protect = 5usize;
+        let dropped = fit_messages_to_budget(&mut messages, 1800, &mut protect);
+        assert!(dropped >= 2);
+        assert_eq!(messages[0]["role"], "system");
+        assert_eq!(messages[protect]["role"], "user");
+        assert_eq!(messages[protect]["content"].as_str().unwrap().len(), 200);
+        assert!(messages[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("ประวัติเก่าบางส่วนถูกตัดออก"));
+    }
+
+    #[test]
+    fn fit_is_noop_when_under_budget() {
+        let mut messages = vec![msg("system", 50), msg("user", 50)];
+        let mut protect = 1usize;
+        assert_eq!(fit_messages_to_budget(&mut messages, 5000, &mut protect), 0);
+        assert_eq!(messages.len(), 2);
+    }
+
+    #[test]
+    fn fit_never_leaves_orphan_tool_message_first() {
+        let mut messages = vec![
+            msg("system", 50),
+            msg("user", 300),
+            json!({ "role": "assistant", "content": "", "tool_calls": [{ "id": "a", "type": "function", "function": { "name": "x", "arguments": "{}" } }] }),
+            json!({ "role": "tool", "tool_call_id": "a", "content": "y".repeat(300) }),
+            msg("user", 100),
+        ];
+        let mut protect = 4usize;
+        fit_messages_to_budget(&mut messages, 400, &mut protect);
+        assert_ne!(messages[1]["role"], "tool");
+    }
+
+    #[test]
+    fn lite_tools_are_a_small_subset() {
+        let lite = tool_definitions_lite_openai();
+        assert_eq!(lite.len(), crate::tools::LITE_TOOL_NAMES.len());
+        assert!(lite.len() < tool_definitions_openai().len());
     }
 }

@@ -607,6 +607,39 @@ pub fn tool_definitions_openai() -> Vec<Value> {
     ]
 }
 
+/// Tools sent to small on-device models. Models around 0.5B-1.5B call tools
+/// unreliably when given ~20 of them, so only the read-only essentials are kept.
+pub const LITE_TOOL_NAMES: &[&str] = &[
+    "get_session_info",
+    "search_instances",
+    "inspect_instance",
+    "inspect_live_path",
+    "inspect_live_player",
+    "list_live_remotes",
+];
+
+/// Reduced tool list (with shortened descriptions) for small local models.
+pub fn tool_definitions_lite_openai() -> Vec<Value> {
+    tool_definitions_openai()
+        .into_iter()
+        .filter(|t| {
+            t["function"]["name"]
+                .as_str()
+                .is_some_and(|n| LITE_TOOL_NAMES.contains(&n))
+        })
+        .map(|mut t| {
+            let short = t["function"]["description"]
+                .as_str()
+                .filter(|d| d.chars().count() > 180)
+                .map(|d| d.chars().take(180).collect::<String>());
+            if let Some(s) = short {
+                t["function"]["description"] = Value::String(s);
+            }
+            t
+        })
+        .collect()
+}
+
 pub fn tool_definitions_anthropic() -> Vec<Value> {
     tool_definitions_openai()
         .into_iter()

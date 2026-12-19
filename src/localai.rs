@@ -30,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 /// Loopback port of the managed llama-server (kept away from the usual 8080).
 pub const LOCAL_AI_PORT: u16 = 18080;
-const PROVIDER_ID: &str = "local_ai";
+pub const PROVIDER_ID: &str = "local_ai";
 
 pub struct CatalogItem {
     pub id: &'static str,
@@ -148,6 +148,11 @@ fn load_config(state: &AppState) -> LocalAiConfig {
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
+}
+
+/// Context window (tokens) the managed llama-server is configured with.
+pub fn configured_ctx(state: &AppState) -> u32 {
+    load_config(state).ctx.clamp(512, 32768)
 }
 
 fn save_config(state: &AppState, cfg: &LocalAiConfig) -> std::io::Result<()> {
