@@ -32,6 +32,14 @@ import { LocalAiPanel } from './LocalAiPanel';
 import { Cpu as LocalAiIcon } from 'lucide-react';
 import type { AppSettings, OpenCodeStatus, ProviderConfig, SkillRecord } from '../types/app';
 
+type FloatingBridge = { isEnabled(): boolean; setEnabled(enabled: boolean): void };
+
+/** Present only inside the Android app (see MainActivity.FloatingBridge). */
+function floatingBridge(): FloatingBridge | null {
+  const b = (window as unknown as { RyzexNative?: FloatingBridge }).RyzexNative;
+  return b && typeof b.isEnabled === 'function' ? b : null;
+}
+
 export type SettingsTab = 'providers' | 'prompt' | 'skills' | 'memory' | 'localai' | 'opencode' | 'roblox';
 
 interface SkillTemplate {
@@ -230,6 +238,13 @@ export function SettingsModal({
   onOpenCodeChanged,
 }: SettingsModalProps) {
   const [tab, setTab] = React.useState<SettingsTab>(initialTab);
+  const [floatingOn, setFloatingOn] = React.useState<boolean | null>(() => {
+    try {
+      return floatingBridge()?.isEnabled() ?? null;
+    } catch {
+      return null;
+    }
+  });
   const [draftSettings, setDraftSettings] = React.useState<AppSettings>(settings);
   const [savingSettings, setSavingSettings] = React.useState(false);
   const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
@@ -1505,6 +1520,25 @@ export function SettingsModal({
                     />
                     <span>แนบ Runtime Snapshot ให้ AI / OpenCode อัตโนมัติ</span>
                   </label>
+
+                  {floatingOn !== null && (
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--text)]">
+                      <input
+                        type="checkbox"
+                        checked={floatingOn}
+                        onChange={(e) => {
+                          setFloatingOn(e.target.checked);
+                          try {
+                            floatingBridge()?.setEnabled(e.target.checked);
+                          } catch {
+                            /* ignore */
+                          }
+                        }}
+                        className="accent-sky-500"
+                      />
+                      <span>แสดงปุ่มลอย AI เมื่อออกไปแอปอื่น (มีผลทันที)</span>
+                    </label>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--line)] pt-3">

@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -35,7 +36,9 @@ class MainActivity : Activity() {
         }
         startForegroundService(Intent(this, ServerService::class.java))
         // Ask once for overlay permission, then launch the draggable floating AI chat.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+        if (!FloatingPrefs.enabled(this)) {
+            // The user closed the floating button; it stays off until re-enabled in Settings.
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             try {
                 startActivityForResult(
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
@@ -52,6 +55,7 @@ class MainActivity : Activity() {
             )
             setBackgroundColor(0xFF0F1012.toInt())
             settings.javaScriptEnabled = true
+            addJavascriptInterface(FloatingBridge(), "RyzexNative")
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = true
@@ -132,6 +136,33 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Lets the web Settings screen switch the floating button on/off. */
+    inner class FloatingBridge {
+        @JavascriptInterface
+        fun isEnabled(): Boolean = FloatingPrefs.enabled(this@MainActivity)
+
+        @JavascriptInterface
+        fun setEnabled(enabled: Boolean) {
+            runOnUiThread { setFloatingEnabled(enabled) }
+        }
+    }
+
+    private fun setFloatingEnabled(enabled: Boolean) {
+        FloatingPrefs.set(this, enabled)
+        if (!enabled) {
+            stopService(Intent(this, FloatingChatService::class.java))
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            try {
+                startActivityForResult(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
+                    REQUEST_OVERLAY
+                )
+            } catch (_: Exception) { }
+        } else {
+            startFloatingChat()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         FloatingChatService.setAppInForeground(true)
@@ -143,6 +174,7 @@ class MainActivity : Activity() {
     }
 
     private fun startFloatingChat() {
+        if (!FloatingPrefs.enabled(this)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) return
         val intent = Intent(this, FloatingChatService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)

@@ -36,6 +36,7 @@ class FloatingChatService : Service() {
     private var panelMaximized = false
     private var bubbleParams: WindowManager.LayoutParams? = null
     @Volatile internal var appInForeground = false
+    @Volatile private var destroyed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -52,7 +53,11 @@ class FloatingChatService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) stopSelf()
+        if (intent?.action == ACTION_STOP) {
+            // From the notification button: close the floating button and keep it off until re-enabled.
+            FloatingPrefs.set(this, false)
+            stopSelf()
+        }
         return START_STICKY
     }
 
@@ -60,11 +65,23 @@ class FloatingChatService : Service() {
         val channelId = "ryzex_floating_chat"
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(channelId, "Floating AI chat", NotificationManager.IMPORTANCE_LOW))
+        val stopIntent = android.app.PendingIntent.getService(
+            this, 1,
+            Intent(this, FloatingChatService::class.java).setAction(ACTION_STOP),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
         val notification = Notification.Builder(this, channelId)
             .setContentTitle("Ryzex DEX AI")
             .setContentText("Floating AI chat is available")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setOngoing(true)
+            .addAction(
+                Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
+                    "ปิดปุ่มลอย",
+                    stopIntent
+                ).build()
+            )
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(2, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -76,7 +93,7 @@ class FloatingChatService : Service() {
         else @Suppress("DEPRECATION") (WindowManager.LayoutParams.TYPE_PHONE)
 
     private fun showBubble() {
-        if (bubble != null || !android.provider.Settings.canDrawOverlays(this)) return
+        if (destroyed || bubble != null || !android.provider.Settings.canDrawOverlays(this)) return
         val v = TextView(this).apply {
             text = "AI"
             textSize = 16f
@@ -170,7 +187,7 @@ class FloatingChatService : Service() {
             textSize = 25f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setOnClickListener { hidePanel() }
+            setOnClickListener { closeForGood() }
         }
         header.addView(close, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END).apply { rightMargin = dp(48) })
         // Toggle between the normal window and full screen: the chat list is cramped
@@ -242,7 +259,19 @@ class FloatingChatService : Service() {
         applyBubbleVisibility()
     }
 
+    /** × in the panel: remove the floating chat completely and remember it, so it does not return on the next launch. */
+    private fun closeForGood() {
+        FloatingPrefs.set(this, false)
+        android.widget.Toast.makeText(
+            this,
+            "ปิดปุ่มลอยแล้ว เปิดใหม่ได้ที่ ตั้งค่า > Roblox & หน้าตา",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        stopSelf()
+    }
+
     override fun onDestroy() {
+        destroyed = true
         if (instance === this) instance = null
         hidePanel()
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) { } }
