@@ -1096,6 +1096,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
   };
 
   const activeChat = detail?.chat || chats.find((c) => c.id === activeChatId) || null;
+
   const activeQueue = activeChatId ? queueByChat[activeChatId] || [] : [];
   const activeCompacting = activeChatId ? Boolean(compactingByChat[activeChatId]) : false;
 
@@ -1259,10 +1260,15 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
             <button
               type="button"
               onClick={() => openSettings('roblox')}
-              title="Local Rust Bridge Port"
+              title={activeChat?.connected ? 'เชื่อมต่อ Roblox แล้ว — แตะเพื่อดูรายละเอียด' : 'รอเชื่อมต่อ Roblox — แตะเพื่อดูสคริปต์เชื่อมต่อ'}
               className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--line-strong)] bg-[var(--panel)] px-3 font-mono text-xs tabular-nums text-[var(--muted)] transition-colors hover:bg-[var(--panel-subtle)] hover:text-[var(--text)]"
             >
-              <span className="size-2 rounded-full bg-emerald-400" />
+              <span
+                className={cn(
+                  'size-2 rounded-full',
+                  activeChat?.connected ? 'bg-emerald-400' : 'bg-amber-400'
+                )}
+              />
               <span>:{serverPort}</span>
             </button>
           </div>
@@ -1274,16 +1280,6 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
           <main className="ryzex-main flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg)]">
             {/* Scrollable Area: Connection Card + Chat Messages */}
             <div ref={chatScrollRef} className="flex-1 overflow-y-auto px-3 py-3 md:px-5 md:py-4 space-y-5">
-              {detail && (
-                <ConnectionCard
-                  detail={detail}
-                  nowMs={nowMs}
-                  scanning={scanning}
-                  onScan={handleScan}
-                  onDisconnect={handleDisconnect}
-                  onOpenExternalUrl={handleOpenExternalUrl}
-                />
-              )}
 
               {/* Empty state (1:1 from screenshot) */}
               {detail && detail.messages.length === 0 && !activeGenerating && (
@@ -1293,7 +1289,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                   </div>
                   <h2 className="text-lg font-semibold text-[var(--text)]">เริ่มสั่งงาน AI</h2>
                   <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--muted)]">
-                    รันสคริปต์ Connector ด้านบนใน Roblox แล้วรอสักครู่ ระบบจะสแกนโครงสร้างเกมให้อัตโนมัติ
+                    แตะชิป :พอร์ตด้านบน (ตั้งค่า → Roblox) เพื่อคัดลอกสคริปต์ไปรันใน Roblox แล้วรอสักครู่ ระบบจะสแกนโครงสร้างเกมให้อัตโนมัติ
                     จากนั้นลองสั่งงานด้านล่าง (รองรับทั้ง OpenCode และผู้ให้บริการ AI ที่เพิ่มเอง)
                   </p>
 
@@ -2054,6 +2050,18 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
         settings={settings}
         opencode={opencode}
         serverPort={serverPort}
+        connection={
+          detail ? (
+            <ConnectionCard
+              detail={detail}
+              nowMs={nowMs}
+              scanning={scanning}
+              onScan={handleScan}
+              onDisconnect={handleDisconnect}
+              onOpenExternalUrl={handleOpenExternalUrl}
+            />
+          ) : null
+        }
         onClose={() => setSettingsOpen(false)}
         onProvidersChanged={setProviders}
         onSkillsChanged={setSkills}

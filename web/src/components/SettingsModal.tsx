@@ -216,6 +216,8 @@ interface SettingsModalProps {
   settings: AppSettings;
   opencode: OpenCodeStatus;
   serverPort: number;
+  /** การ์ดเชื่อมต่อ Roblox (ConnectionCard) — แสดงบนสุดของแท็บ Roblox */
+  connection?: React.ReactNode;
   onClose: () => void;
   onProvidersChanged: (providers: ProviderConfig[]) => void;
   onSkillsChanged: (skills: SkillRecord[]) => void;
@@ -231,6 +233,7 @@ export function SettingsModal({
   settings,
   opencode,
   serverPort,
+  connection,
   onClose,
   onProvidersChanged,
   onSkillsChanged,
@@ -1417,6 +1420,7 @@ export function SettingsModal({
 
           {tab === 'roblox' && (
             <div className="space-y-4">
+              {connection}
               <div className="rounded-2xl border border-[var(--line-strong)] bg-[var(--card)] p-4 space-y-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label={`Local Bridge Port (กำลังรันที่ :${serverPort})`}>
