@@ -170,6 +170,7 @@ export interface AppSettings {
   include_snapshot_in_prompt: boolean;
   custom_system_prompt: string;
   custom_system_prompt_mode: 'prepend' | 'replace';
+  scan_cache_ttl_secs: number;
 }
 
 export interface OpenCodeStatus {

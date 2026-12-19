@@ -80,6 +80,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   include_snapshot_in_prompt: true,
   custom_system_prompt: '',
   custom_system_prompt_mode: 'prepend',
+  scan_cache_ttl_secs: 300,
 };
 
 const DEFAULT_OPENCODE: OpenCodeStatus = {
@@ -724,6 +725,35 @@ export function App() {
       await loadChatDetail(activeChatId);
     } catch (e) {
       setBanner({ kind: 'error', message: `ยกเลิกการเชื่อมต่อไม่สำเร็จ: ${String(e)}` });
+    }
+  };
+
+  // บันทึกโค้ด Lua ที่ AI เขียนลงที่เก็บสคริปต์ (ชื่อดึงจากคอมเมนต์บรรทัดแรก ถ้าไม่มีใช้เวลา)
+  const handleSaveLua = async (code: string): Promise<boolean> => {
+    if (!activeChatId) return false;
+    const first = code.split('\n').find((l) => l.trim().length > 0) || '';
+    const m = /^--+\s*\[?\[?\s*(.+?)\s*\]?\]?\s*$/.exec(first.trim());
+    const stamp = new Date().toLocaleTimeString('en-GB').replace(/:/g, '');
+    const name = (m?.[1] || `AI_${stamp}`).slice(0, 60);
+    try {
+      const res = await apiFetch<{ status: string; version: number }>(
+        `/api/chats/${activeChatId}/scripts`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ name, source: code, origin: 'ai' }),
+        }
+      );
+      setBanner({
+        kind: 'success',
+        message:
+          res.status === 'unchanged'
+            ? `สคริปต์ "${name}" มีอยู่ในที่เก็บแล้ว (ไม่เปลี่ยน)`
+            : `บันทึก "${name}" ลงที่เก็บสคริปต์แล้ว (เวอร์ชัน ${res.version})`,
+      });
+      return true;
+    } catch (e) {
+      setBanner({ kind: 'error', message: `บันทึกสคริปต์ไม่สำเร็จ: ${String(e)}` });
+      return false;
     }
   };
 
@@ -1417,6 +1447,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                                     content={msg.content}
                                     canRunLua={Boolean(detail.chat.connected)}
                                     onRunLua={handleRunLua}
+                            onSaveLua={handleSaveLua}
                                   />
                                 </div>
                               )}
@@ -1510,6 +1541,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                             content={msg.content}
                             canRunLua={Boolean(detail.chat.connected)}
                             onRunLua={handleRunLua}
+                            onSaveLua={handleSaveLua}
                           />
                           {resumeInfo.show && (
                             <div
@@ -1598,6 +1630,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                           content={activeStreaming}
                           canRunLua={Boolean(detail.chat.connected)}
                           onRunLua={handleRunLua}
+                            onSaveLua={handleSaveLua}
                         />
                       )}
                     </div>

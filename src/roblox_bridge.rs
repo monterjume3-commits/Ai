@@ -487,6 +487,7 @@ end
 
 pub fn render_studio_plugin_script(api_base: &str, token: &str) -> String {
     let loader_url = format!("{}/api/roblox/loader?token={}", api_base.trim_end_matches('/'), token);
+    let api_url = format!("{}/api/roblox/agent", api_base.trim_end_matches('/'));
     format!(
         r#"--[[
   Ryzex DEX AI — Roblox Studio Plugin Wrapper
@@ -528,6 +529,76 @@ toggleBtn.Click:Connect(function()
     pcall(fn)
     running = false
     toggleBtn:SetActive(false)
+  end)
+end)
+
+-- ═══ ที่เก็บสคริปต์: ส่งซอร์สสคริปต์ของเกมที่เปิดอยู่ใน Studio เข้าแอป ═══
+-- ใช้กับเกม/เพลซของคุณเองที่เปิดแก้ไขใน Studio เท่านั้น (อ่านจาก .Source โดยตรง)
+local scriptsBtn = toolbar:CreateButton("Send Scripts", "Send this place's scripts to the Ryzex DEX AI script store", "rbxassetid://4458901886")
+local sending = false
+local SKIP_ROOTS = {{ CoreGui = true, CorePackages = true }}
+local MAX_BATCH_BYTES = 600000
+local MAX_BATCH_COUNT = 60
+
+local function postScripts(payload)
+  local body = HttpService:JSONEncode({{ action = "scripts", token = "{token}", data = payload }})
+  local ok, res = pcall(function()
+    return HttpService:PostAsync("{api_url}", body, Enum.HttpContentType.ApplicationJson)
+  end)
+  return ok, res
+end
+
+scriptsBtn.Click:Connect(function()
+  if sending then
+    warn("[RyzexDEX] กำลังส่งสคริปต์อยู่")
+    return
+  end
+  sending = true
+  scriptsBtn:SetActive(true)
+  task.spawn(function()
+    local runId = tostring(os.time()) .. "_" .. tostring(math.random(100000, 999999))
+    local list, seenPaths = {{}}, {{}}
+    for _, d in ipairs(game:GetDescendants()) do
+      local root = d
+      while root.Parent and root.Parent ~= game do root = root.Parent end
+      if d:IsA("LuaSourceContainer") and not SKIP_ROOTS[root.Name] then
+        local okSrc, src = pcall(function() return d.Source end)
+        if okSrc and type(src) == "string" then
+          local path = d:GetFullName()
+          if not path:find("^game%.") then path = "game." .. path end
+          local n = (seenPaths[path] or 0) + 1
+          seenPaths[path] = n
+          if n > 1 then path = path .. " (" .. n .. ")" end
+          table.insert(list, {{ path = path, name = d.Name, className = d.ClassName, source = src }})
+        end
+      end
+    end
+    local sent, failed = 0, false
+    local batch, bytes = {{}}, 0
+    local function flush(isLast)
+      local ok, res = postScripts({{ run = runId, last = isLast, scripts = batch }})
+      if not ok then
+        warn("[RyzexDEX] ส่งสคริปต์ไม่สำเร็จ: " .. tostring(res))
+        failed = true
+      end
+      batch, bytes = {{}}, 0
+    end
+    for i, item in ipairs(list) do
+      if failed then break end
+      if #item.source > 900000 then item.source = item.source:sub(1, 900000) end
+      table.insert(batch, item)
+      bytes += #item.source
+      sent += 1
+      if bytes >= MAX_BATCH_BYTES or #batch >= MAX_BATCH_COUNT then
+        flush(false)
+      end
+    end
+    if not failed then flush(true) end
+    if not failed then
+      print("[RyzexDEX] ส่งสคริปต์เสร็จ: " .. sent .. " ตัว")
+    end
+    sending = false
+    scriptsBtn:SetActive(false)
   end)
 end)
 "#
@@ -625,27 +696,55 @@ pub async fn post_agent(
                 .ok()
                 .flatten();
 
+            // สแกนอัตโนมัติตอนเชื่อมต่อ — แต่ข้ามถ้า (ก) มีผลสแกนของแมพนี้ที่ใหม่พอและครอบคลุมแล้ว
+            // หรือ (ข) มีคำสั่งสแกนที่ยังรอผลอยู่ (กันสั่งซ้ำตอนสคริปต์เชื่อมต่อซ้ำหลายครั้ง)
+            let mut scan_note = "เชื่อมต่อ Roblox สำเร็จ — ส่งคำสั่งสแกนไปยัง Roblox แล้ว รอข้อมูลสักครู่".to_string();
+            let mut seeded = false;
             if settings.auto_scan_on_connect {
-                let _ = state.store.enqueue_command(
-                    &chat.id,
-                    "scan",
-                    json!({
-                        "maxDepth": settings.max_depth.clamp(1, 8),
-                        "maxNodes": settings.max_nodes.clamp(50, 1200)
-                    }),
-                );
+                let depth = settings.max_depth.clamp(1, 8);
+                let nodes = settings.max_nodes.clamp(50, 1200);
+                let reuse = state
+                    .store
+                    .try_reuse_scan(&chat.id, depth, nodes, settings.scan_cache_ttl_secs)
+                    .ok()
+                    .flatten();
+                let inflight = state.store.find_inflight_scan(&chat.id, 30).ok().flatten();
+                if let Some(r) = reuse {
+                    seeded = r.seeded;
+                    scan_note = format!(
+                        "เชื่อมต่อ Roblox สำเร็จ — ใช้ผลสแกนเดิม (อายุ {} วินาที, {} nodes) ไม่ต้องสแกนซ้ำ",
+                        r.age_secs, r.node_count
+                    );
+                } else if inflight.is_some() {
+                    scan_note = "เชื่อมต่อ Roblox สำเร็จ — มีคำสั่งสแกนที่กำลังรันอยู่แล้ว รอข้อมูลสักครู่".to_string();
+                } else {
+                    let _ = state.store.enqueue_command(
+                        &chat.id,
+                        "scan",
+                        json!({ "maxDepth": depth, "maxNodes": nodes }),
+                    );
+                }
+            } else {
+                scan_note = "เชื่อมต่อ Roblox สำเร็จ".to_string();
             }
             let commands = state.store.pop_queued_commands(&chat.id).unwrap_or_default();
 
             if let Some(ref c) = updated {
                 state.emit("chat_updated", Some(&chat.id), json!(c));
+                if seeded {
+                    // snapshot ถูกคัดลอกจากผลสแกนของแมพเดียวกัน → แจ้ง UI ให้โหลดต้นไม้ใหม่
+                    if let Ok(Some((fresh, Some(snap)))) = state.store.get_chat(&chat.id) {
+                        state.emit(
+                            "snapshot_updated",
+                            Some(&chat.id),
+                            json!({ "chat": fresh, "snapshot": snap }),
+                        );
+                    }
+                }
                 state.emit(
                     "banner",
                     Some(&chat.id),
-                    json!({
-                        "kind": "success",
-                        "message": "เชื่อมต่อ Roblox สำเร็จ — ส่งคำสั่งสแกนไปยัง Roblox แล้ว รอข้อมูลสักครู่"
-                    }),
+                    json!({ "kind": "success", "message": scan_note }),
                 );
             }
 
@@ -719,33 +818,72 @@ pub async fn post_agent(
                 )
                     .into_response();
             };
-            let updated = state.store.save_snapshot(&chat.id, &snap).ok().flatten();
+            // depth/nodes ที่ใช้สแกนครั้งนี้ (อ่านจากคำสั่ง) — เก็บไว้ตัดสินว่าแคชครอบคลุมคำขอครั้งหน้าหรือไม่
+            let (scan_depth, scan_nodes) = body
+                .command_id
+                .as_deref()
+                .and_then(|id| state.store.get_command(id).ok().flatten())
+                .map(|c| {
+                    (
+                        c.payload["maxDepth"].as_u64().unwrap_or(settings.max_depth as u64) as u32,
+                        c.payload["maxNodes"].as_u64().unwrap_or(settings.max_nodes as u64) as u32,
+                    )
+                })
+                .unwrap_or((settings.max_depth, settings.max_nodes));
+            let outcome = match state.store.ingest_snapshot(&chat.id, &snap, scan_depth, scan_nodes) {
+                Ok(o) => o,
+                Err(e) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({ "error": e.to_string() })),
+                    )
+                        .into_response();
+                }
+            };
+            let updated = outcome.chat.clone();
             if let Some(cmd_id) = body.command_id.as_deref() {
                 let nodes = snap["stats"]["totalNodes"].as_u64().unwrap_or(0);
-                if let Ok(Some(cmd)) = state
-                    .store
-                    .complete_command(cmd_id, true, json!({ "totalNodes": nodes }))
-                {
+                let idx = outcome.index.clone().unwrap_or_default();
+                if let Ok(Some(cmd)) = state.store.complete_command(
+                    cmd_id,
+                    true,
+                    json!({
+                        "totalNodes": nodes,
+                        "changed": outcome.changed,
+                        "added": idx.added,
+                        "updated": idx.updated,
+                        "removed": idx.removed,
+                    }),
+                ) {
                     state.emit("command_updated", Some(&chat.id), json!(cmd));
                 }
             }
             if let Some(ref c) = updated {
                 state.emit("chat_updated", Some(&chat.id), json!(c));
-                state.emit(
-                    "snapshot_updated",
-                    Some(&chat.id),
-                    json!({
-                        "chat": c,
-                        "snapshot": snap,
-                    }),
-                );
+                if outcome.changed {
+                    state.emit(
+                        "snapshot_updated",
+                        Some(&chat.id),
+                        json!({
+                            "chat": c,
+                            "snapshot": snap,
+                        }),
+                    );
+                }
+                let message = match (&outcome.index, outcome.changed) {
+                    (Some(idx), true) => format!(
+                        "อัปเดต DEX Snapshot แล้ว — พบ {} instances ({}/{} services) · ใหม่ {} · แก้ไข {} · หายไป {}",
+                        c.instance_count, c.accessible_services, c.total_services, idx.added, idx.updated, idx.removed
+                    ),
+                    _ => format!(
+                        "สแกนแล้ว — แมพไม่มีการเปลี่ยนแปลง ({} instances) ไม่ได้เขียนข้อมูลซ้ำ",
+                        c.instance_count
+                    ),
+                };
                 state.emit(
                     "banner",
                     Some(&chat.id),
-                    json!({
-                        "kind": "success",
-                        "message": format!("อัปเดต DEX Snapshot แล้ว — พบ {} instances ({}/{} services)", c.instance_count, c.accessible_services, c.total_services)
-                    }),
+                    json!({ "kind": "success", "message": message }),
                 );
             }
             (StatusCode::OK, Json(json!({ "ok": true }))).into_response()
@@ -798,6 +936,57 @@ pub async fn post_agent(
                 );
             }
             (StatusCode::OK, Json(json!({ "ok": true }))).into_response()
+        }
+        "scripts" => {
+            // Studio plugin ส่งซอร์สสคริปต์ของเกมผู้ใช้เองมาเก็บเป็นชุดๆ
+            let Some(data) = body.data else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": "missing_scripts_data" })),
+                )
+                    .into_response();
+            };
+            let pk = match state.store.place_key_of_chat(&chat.id) {
+                Ok(Some(pk)) => pk,
+                _ => format!("chat:{}", chat.id),
+            };
+            let items = data["scripts"].as_array().cloned().unwrap_or_default();
+            let run = data["run"].as_str().unwrap_or("");
+            let last = data["last"].as_bool().unwrap_or(false);
+            match state.store.scripts_upsert(&pk, &items, run, last) {
+                Ok(o) => {
+                    if last {
+                        state.emit(
+                            "banner",
+                            Some(&chat.id),
+                            json!({
+                                "kind": "success",
+                                "message": format!(
+                                    "เก็บสคริปต์แล้ว {} ตัว · ใหม่ {} · แก้ไข {} · เหมือนเดิม {} · ลบ {}",
+                                    o.total, o.added, o.updated, o.unchanged, o.removed
+                                ),
+                            }),
+                        );
+                    }
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "ok": true,
+                            "total": o.total,
+                            "added": o.added,
+                            "updated": o.updated,
+                            "unchanged": o.unchanged,
+                            "removed": o.removed,
+                        })),
+                    )
+                        .into_response()
+                }
+                Err(e) => (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": e.to_string() })),
+                )
+                    .into_response(),
+            }
         }
         other => (
             StatusCode::BAD_REQUEST,

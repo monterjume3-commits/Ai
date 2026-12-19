@@ -154,6 +154,13 @@ pub struct AppSettings {
     pub custom_system_prompt: String,
     #[serde(default = "default_prompt_mode")]
     pub custom_system_prompt_mode: String, // "prepend" | "replace"
+    /// อายุผลสแกนแมพที่ถือว่ายังใหม่พอ (วินาที) — ภายในช่วงนี้จะไม่สั่งสแกนซ้ำ, 0 = ปิดแคช
+    #[serde(default = "default_scan_cache_ttl")]
+    pub scan_cache_ttl_secs: u64,
+}
+
+fn default_scan_cache_ttl() -> u64 {
+    crate::mapindex::DEFAULT_SCAN_CACHE_TTL_SECS
 }
 
 fn default_prompt_mode() -> String {
@@ -178,6 +185,7 @@ impl Default for AppSettings {
             include_snapshot_in_prompt: true,
             custom_system_prompt: String::new(),
             custom_system_prompt_mode: "prepend".into(),
+            scan_cache_ttl_secs: default_scan_cache_ttl(),
         }
     }
 }

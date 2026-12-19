@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   FileCode2,
   Folder,
   Globe,
@@ -17,7 +18,8 @@ import {
   Volume2,
 } from 'lucide-react';
 import { Button, cn, copyText } from '../framework/primitives';
-import { formatClockTime } from '../lib/api';
+import { formatClockTime, mapExportUrl } from '../lib/api';
+import { ScriptStorePanel } from './ScriptStorePanel';
 import type { ChatSummary, DexNode, SnapshotData } from '../types/app';
 
 interface DexExplorerPanelProps {
@@ -94,6 +96,7 @@ export function DexExplorerPanel({
   const [classFilter, setClassFilter] = React.useState('');
   const [expanded, setExpanded] = React.useState<Set<string>>(() => new Set(['0:Workspace']));
   const [selected, setSelected] = React.useState<{ key: string; node: DexNode } | null>(null);
+  const [scriptsOpen, setScriptsOpen] = React.useState(false);
   const [copiedPath, setCopiedPath] = React.useState(false);
 
   React.useEffect(() => {
@@ -223,6 +226,34 @@ export function DexExplorerPanel({
           </Button>
         </div>
 
+        {/* ดาวน์โหลดแมพที่สแกนไว้ */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="inline-flex items-center gap-1 text-[var(--faint)]">
+            <Download className="size-3" />
+            โหลดแมพ
+          </span>
+          {(['json', 'csv', 'txt'] as const).map((fmt) => (
+            <a
+              key={fmt}
+              href={mapExportUrl(chat.id, fmt)}
+              download
+              title={`ดาวน์โหลดแมพทั้งหมดเป็น .${fmt}`}
+              className="rounded-md border border-[var(--line-strong)] bg-[var(--panel)] px-2 py-0.5 font-mono uppercase text-[var(--muted)] hover:text-[var(--text)] max-md:px-3 max-md:py-1.5"
+            >
+              {fmt}
+            </a>
+          ))}
+          <button
+            type="button"
+            onClick={() => setScriptsOpen(true)}
+            title="เปิดที่เก็บสคริปต์"
+            className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-sky-300 hover:bg-sky-500/25 max-md:px-3 max-md:py-1.5"
+          >
+            <FileCode2 className="size-3" />
+            ที่เก็บสคริปต์
+          </button>
+        </div>
+
         {/* Stats pills */}
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="rounded-full border border-[var(--line-strong)] bg-[var(--panel)] px-2.5 py-0.5 font-mono tabular-nums text-[var(--text)]">
@@ -311,6 +342,14 @@ export function DexExplorerPanel({
                 >
                   {copiedPath ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
                 </button>
+                <a
+                  href={mapExportUrl(chat.id, 'json', selected.node.path)}
+                  download
+                  title="ดาวน์โหลดกิ่งนี้ (JSON)"
+                  className="grid size-6.5 place-items-center rounded-md border border-[var(--line-strong)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--text)] max-md:size-9"
+                >
+                  <Download className="size-3" />
+                </a>
                 <button
                   type="button"
                   onClick={() => onAskAiAboutNode(selected.node)}
@@ -340,6 +379,11 @@ export function DexExplorerPanel({
           </div>
         )}
       </div>
+      <ScriptStorePanel
+        chatId={chat.id}
+        open={scriptsOpen}
+        onClose={() => setScriptsOpen(false)}
+      />
     </aside>
   );
 }

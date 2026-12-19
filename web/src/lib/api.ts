@@ -37,6 +37,37 @@ export async function apiFetch<T>(
   return parsed as T;
 }
 
+/** ลิงก์ดาวน์โหลดแมพที่สแกนไว้ (json | csv | txt) — ใส่ path เพื่อโหลดเฉพาะกิ่งนั้น */
+export function mapExportUrl(
+  chatId: string,
+  format: 'json' | 'csv' | 'txt',
+  path?: string
+): string {
+  const params = new URLSearchParams({ format });
+  if (path) params.set('path', path);
+  const token = getAppToken();
+  if (token) params.set('token', token);
+  return `/api/chats/${encodeURIComponent(chatId)}/map/export?${params.toString()}`;
+}
+
+function withToken(params: URLSearchParams): string {
+  const token = getAppToken();
+  if (token) params.set('token', token);
+  return params.toString();
+}
+
+/** ลิงก์โหลดสคริปต์หนึ่งตัวเป็นไฟล์ .lua */
+export function scriptDownloadUrl(chatId: string, path: string): string {
+  const q = withToken(new URLSearchParams({ path, raw: 'true' }));
+  return `/api/chats/${encodeURIComponent(chatId)}/scripts/read?${q}`;
+}
+
+/** ลิงก์โหลดสคริปต์ทั้งที่เก็บ (lua รวมไฟล์เดียว หรือ json) */
+export function scriptsExportUrl(chatId: string, format: 'lua' | 'json'): string {
+  const q = withToken(new URLSearchParams({ format }));
+  return `/api/chats/${encodeURIComponent(chatId)}/scripts/export?${q}`;
+}
+
 export function subscribeEvents(
   onEvent: (env: SseEnvelope) => void,
   onReconnect?: () => void

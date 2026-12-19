@@ -1460,6 +1460,22 @@ export function SettingsModal({
                       className="h-9 w-full rounded-lg border border-[var(--line-strong)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--text)]"
                     />
                   </Field>
+
+                  <Field label="อายุผลสแกนที่ใช้ซ้ำได้ (วินาที, 0 = สแกนใหม่เสมอ)">
+                    <input
+                      type="number"
+                      min={0}
+                      max={86400}
+                      value={draftSettings.scan_cache_ttl_secs ?? 300}
+                      onChange={(e) =>
+                        setDraftSettings((s) => ({
+                          ...s,
+                          scan_cache_ttl_secs: Math.max(0, Math.min(86400, Number(e.target.value) || 0)),
+                        }))
+                      }
+                      className="h-9 w-full rounded-lg border border-[var(--line-strong)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--text)]"
+                    />
+                  </Field>
                 </div>
 
                 <div className="flex flex-wrap gap-6 border-t border-[var(--line)] pt-3">

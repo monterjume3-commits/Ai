@@ -178,11 +178,13 @@ export function MarkdownMessage({
   content,
   canRunLua = false,
   onRunLua,
+  onSaveLua,
   className,
 }: {
   content: string;
   canRunLua?: boolean;
   onRunLua?: (code: string, filename: string) => void;
+  onSaveLua?: (code: string) => Promise<boolean> | boolean;
   className?: string;
 }) {
   const blocks = React.useMemo(() => parseBlocks(content || ''), [content]);
@@ -219,6 +221,7 @@ export function MarkdownMessage({
                 language={block.language}
                 canRun={canRunLua}
                 onRun={onRunLua}
+                onSave={onSaveLua}
               />
             );
           case 'table':

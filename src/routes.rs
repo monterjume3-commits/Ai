@@ -42,6 +42,20 @@ pub fn build_router(state: AppState) -> Router {
             get(get_chat).patch(patch_chat).delete(delete_chat),
         )
         .route("/api/chats/{id}/scan", post(trigger_scan))
+        .route("/api/chats/{id}/map/search", get(map_search_route))
+        .route("/api/chats/{id}/map/info", get(map_info_route))
+        .route("/api/chats/{id}/map/children", get(map_children_route))
+        .route("/api/chats/{id}/map/node", get(map_node_route))
+        .route("/api/chats/{id}/map/export", get(map_export_route))
+        .route(
+            "/api/chats/{id}/scripts",
+            get(scripts_list_route)
+                .post(script_save_route)
+                .delete(script_delete_route),
+        )
+        .route("/api/chats/{id}/scripts/versions", get(script_versions_route))
+        .route("/api/chats/{id}/scripts/read", get(script_read_route))
+        .route("/api/chats/{id}/scripts/export", get(scripts_export_route))
         .route("/api/chats/{id}/execute", post(trigger_execute))
         .route("/api/chats/{id}/disconnect", post(disconnect_chat))
         .route("/api/chats/{id}/rotate-token", post(rotate_token))
@@ -261,6 +275,9 @@ async fn delete_chat(State(state): State<AppState>, Path(id): Path<String>) -> R
 struct ScanBody {
     max_depth: Option<u32>,
     max_nodes: Option<u32>,
+    /// true = ถ้ามีผลสแกนที่ใหม่พอแล้วให้ใช้ของเดิม ไม่ต้องสั่งสแกนใหม่ (ค่าเริ่มต้น false:
+    /// ปุ่มสแกนใน UI สแกนใหม่เสมอ แต่ถ้ามีคำสั่งสแกนที่กำลังรันอยู่จะไม่สั่งซ้ำ)
+    use_cache: Option<bool>,
 }
 
 async fn trigger_scan(
@@ -272,6 +289,24 @@ async fn trigger_scan(
     let req = body.map(|b| b.0).unwrap_or_default();
     let max_depth = req.max_depth.unwrap_or(settings.max_depth).clamp(1, 8);
     let max_nodes = req.max_nodes.unwrap_or(settings.max_nodes).clamp(50, 2500);
+
+    if req.use_cache.unwrap_or(false) {
+        if let Ok(Some(r)) =
+            state
+                .store
+                .try_reuse_scan(&id, max_depth, max_nodes, settings.scan_cache_ttl_secs)
+        {
+            return Json(json!({
+                "cached": true,
+                "age_seconds": r.age_secs,
+                "node_count": r.node_count,
+            }))
+            .into_response();
+        }
+    }
+    if let Ok(Some(existing)) = state.store.find_inflight_scan(&id, 30) {
+        return Json(json!({ "command": existing, "reused_inflight": true })).into_response();
+    }
 
     match state.store.enqueue_command(
         &id,
@@ -290,6 +325,369 @@ async fn trigger_scan(
             );
             Json(json!({ "command": cmd })).into_response()
         }
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct MapSearchQuery {
+    q: Option<String>,
+    class_name: Option<String>,
+    service: Option<String>,
+    limit: Option<usize>,
+}
+
+/// ค้นหาใน "ดัชนีแมพ" ที่บันทึกไว้จากการสแกน (ไม่ต้องสแกนใหม่ และไม่ต้องโหลด snapshot ทั้งก้อน)
+async fn map_search_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<MapSearchQuery>,
+) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let Ok(Some(meta)) = state.store.map_meta(&pk) else {
+        return err_json(StatusCode::NOT_FOUND, "no_scan_indexed");
+    };
+    let limit = q.limit.unwrap_or(40).clamp(1, 200);
+    match state.store.map_search(
+        &pk,
+        q.q.as_deref().unwrap_or(""),
+        q.class_name.as_deref().unwrap_or(""),
+        q.service.as_deref().unwrap_or(""),
+        limit,
+    ) {
+        Ok((total, matches)) => Json(json!({
+            "total_matched": total,
+            "returned": matches.len(),
+            "snapshot_total_nodes": meta.node_count,
+            "snapshot_truncated": meta.truncated,
+            "scanned_age_seconds": meta.age_secs(),
+            "matches": matches,
+        }))
+        .into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct MapPathQuery {
+    path: Option<String>,
+    format: Option<String>,
+    limit: Option<i64>,
+}
+
+/// ไล่เปิดอ่านดัชนีแมพทีละชั้น (path ว่าง = รายการ Service)
+async fn map_children_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<MapPathQuery>,
+) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let limit = q.limit.unwrap_or(300).clamp(1, 1000);
+    match state.store.map_children(&pk, q.path.as_deref().unwrap_or(""), limit) {
+        Ok(items) => Json(json!({ "path": q.path.unwrap_or_default(), "items": items })).into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// อ่านรายละเอียด node เดียว (properties เต็ม)
+async fn map_node_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<MapPathQuery>,
+) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let Some(path) = q.path.filter(|p| !p.trim().is_empty()) else {
+        return err_json(StatusCode::BAD_REQUEST, "path required");
+    };
+    match state.store.map_node_detail(&pk, &path) {
+        Ok(Some(v)) => Json(v).into_response(),
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "node not found"),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// ดาวน์โหลดแมพทั้งก้อน (หรือเฉพาะใต้ path) เป็นไฟล์ json / csv / txt
+async fn map_export_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<MapPathQuery>,
+) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let format = q.format.as_deref().unwrap_or("json").to_ascii_lowercase();
+    match state
+        .store
+        .map_export(&pk, q.path.as_deref().unwrap_or(""), &format)
+    {
+        Ok(Some((body, ctype, ext))) => {
+            let stem: String = pk
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                .collect();
+            let mut resp = (StatusCode::OK, body).into_response();
+            let h = resp.headers_mut();
+            h.insert(axum::http::header::CONTENT_TYPE, ctype.parse().unwrap());
+            h.insert(
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"map-{stem}.{ext}\"").parse().unwrap(),
+            );
+            resp
+        }
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "no_scan_indexed"),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct ScriptQuery {
+    q: Option<String>,
+    path: Option<String>,
+    format: Option<String>,
+    raw: Option<bool>,
+    version: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct ScriptSaveBody {
+    path: Option<String>,
+    name: Option<String>,
+    #[serde(rename = "className")]
+    class_name: Option<String>,
+    source: String,
+    /// "ai" | "manual" (อย่างอื่นถือเป็น manual; "studio" มาจาก plugin เท่านั้น)
+    origin: Option<String>,
+}
+
+fn attachment(body: String, ctype: &str, filename: &str) -> Response {
+    let mut resp = (StatusCode::OK, body).into_response();
+    let h = resp.headers_mut();
+    if let Ok(v) = ctype.parse() {
+        h.insert(axum::http::header::CONTENT_TYPE, v);
+    }
+    if let Ok(v) = format!("attachment; filename=\"{filename}\"").parse() {
+        h.insert(axum::http::header::CONTENT_DISPOSITION, v);
+    }
+    resp
+}
+
+fn safe_file_stem(s: &str) -> String {
+    let t: String = s
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '-' })
+        .collect();
+    if t.is_empty() { "script".into() } else { t }
+}
+
+/// รายการสคริปต์ในที่เก็บ (ไม่รวมซอร์ส)
+async fn scripts_list_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<ScriptQuery>,
+) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    match state.store.scripts_list(&pk, q.q.as_deref().unwrap_or("")) {
+        Ok(items) => Json(json!({ "count": items.len(), "items": items })).into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// อ่านสคริปต์หนึ่งตัว; ใส่ raw=true เพื่อโหลดเป็นไฟล์ .lua
+async fn script_read_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<ScriptQuery>,
+) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let Some(path) = q.path.filter(|p| !p.trim().is_empty()) else {
+        return err_json(StatusCode::BAD_REQUEST, "path required");
+    };
+    let found = match q.version {
+        Some(ver) => state.store.script_version_get(&pk, &path, ver),
+        None => state.store.scripts_get(&pk, &path),
+    };
+    match found {
+        Ok(Some(v)) => {
+            if q.raw.unwrap_or(false) {
+                let name = v["name"].as_str().unwrap_or("script");
+                let src = v["source"].as_str().unwrap_or("").to_string();
+                attachment(src, "text/plain; charset=utf-8", &format!("{}.lua", safe_file_stem(name)))
+            } else {
+                Json(v).into_response()
+            }
+        }
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "script not found"),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// บันทึกสคริปต์ที่ AI เขียน หรือที่ผู้ใช้เขียน/แก้เอง (เพิ่มเวอร์ชันใหม่เมื่อเนื้อหาเปลี่ยน)
+async fn script_save_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<ScriptSaveBody>,
+) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    if body.source.len() > 2 * 1024 * 1024 {
+        return err_json(StatusCode::PAYLOAD_TOO_LARGE, "script too large (max 2 MB)");
+    }
+    let origin = match body.origin.as_deref() {
+        Some("ai") => "ai",
+        _ => "manual",
+    };
+    let clean_name = |s: &str| -> String {
+        let t: String = s
+            .trim()
+            .chars()
+            .map(|c| if c == '.' || c.is_control() { '_' } else { c })
+            .take(80)
+            .collect();
+        t.trim().to_string()
+    };
+    let name = body
+        .name
+        .as_deref()
+        .map(clean_name)
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("script_{}", Utc::now().format("%Y%m%d_%H%M%S")));
+    let path = body
+        .path
+        .as_deref()
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| format!("{origin}.{name}"));
+    // กันไม่ให้เขียนทับสคริปต์ที่มาจาก Studio ผ่านทางนี้
+    if path.to_ascii_lowercase().starts_with("game.") {
+        return err_json(
+            StatusCode::BAD_REQUEST,
+            "paths under game. are managed by the Studio plugin",
+        );
+    }
+    let class = body.class_name.as_deref().unwrap_or("Script");
+    match state
+        .store
+        .script_save(&pk, &path, &name, class, &body.source, origin)
+    {
+        Ok((status, version)) => Json(json!({
+            "ok": true,
+            "status": status,
+            "path": path,
+            "version": version,
+        }))
+        .into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// ลบสคริปต์ (พร้อมประวัติเวอร์ชัน)
+async fn script_delete_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<ScriptQuery>,
+) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let Some(path) = q.path.filter(|p| !p.trim().is_empty()) else {
+        return err_json(StatusCode::BAD_REQUEST, "path required");
+    };
+    match state.store.script_delete(&pk, &path) {
+        Ok(true) => Json(json!({ "ok": true })).into_response(),
+        Ok(false) => err_json(StatusCode::NOT_FOUND, "script not found"),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// ประวัติเวอร์ชันของสคริปต์
+async fn script_versions_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<ScriptQuery>,
+) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let Some(path) = q.path.filter(|p| !p.trim().is_empty()) else {
+        return err_json(StatusCode::BAD_REQUEST, "path required");
+    };
+    match state.store.script_versions(&pk, &path) {
+        Ok(items) => Json(json!({ "items": items })).into_response(),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// ดาวน์โหลดสคริปต์ทั้งที่เก็บเป็นไฟล์เดียว (lua) หรือ json
+async fn scripts_export_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<ScriptQuery>,
+) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let format = q.format.as_deref().unwrap_or("lua").to_ascii_lowercase();
+    match state.store.scripts_export(&pk, &format) {
+        Ok(Some((body, ctype, ext))) => {
+            attachment(body, ctype, &format!("scripts-{}.{ext}", safe_file_stem(&pk)))
+        }
+        Ok(None) => err_json(StatusCode::NOT_FOUND, "no_scripts_stored"),
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn map_info_route(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let pk = match state.store.place_key_of_chat(&id) {
+        Ok(Some(pk)) => pk,
+        Ok(None) => return err_json(StatusCode::NOT_FOUND, "chat not found"),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    match state.store.map_meta(&pk) {
+        Ok(Some(m)) => Json(json!({
+            "place_key": pk,
+            "indexed": true,
+            "node_count": m.node_count,
+            "truncated": m.truncated,
+            "max_depth": m.max_depth,
+            "max_nodes": m.max_nodes,
+            "scan_count": m.scan_count,
+            "scanned_at": m.scanned_at,
+            "changed_at": m.changed_at,
+            "age_seconds": m.age_secs(),
+        }))
+        .into_response(),
+        Ok(None) => Json(json!({ "place_key": pk, "indexed": false })).into_response(),
         Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }

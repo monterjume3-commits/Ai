@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
 pub struct AppStore {
-    conn: Arc<Mutex<Connection>>,
+    pub(crate) conn: Arc<Mutex<Connection>>,
 }
 
 pub fn random_prefixed_token(prefix: &str, bytes_len: usize) -> String {
@@ -144,6 +144,24 @@ impl AppStore {
                 ON agent_memories(scope, updated_at DESC);
             "#,
         )?;
+        conn.execute_batch(crate::mapindex::MAP_SCHEMA)?;
+        // ฐานข้อมูลที่สร้าง map_scripts ไว้ก่อนมีคอลัมน์ origin → เติมให้ (ซ้ำแล้วจะ error ซึ่งไม่เป็นไร)
+        let _ = conn.execute(
+            "ALTER TABLE map_scripts ADD COLUMN origin TEXT NOT NULL DEFAULT 'studio'",
+            [],
+        );
+
+        // Idempotent column migration: hash ของ snapshot ล่าสุดในแชท ใช้ตรวจว่าผลสแกนซ้ำหรือไม่
+        {
+            let mut stmt = conn.prepare("PRAGMA table_info(chats)")?;
+            let cols: Vec<String> = stmt
+                .query_map([], |row| row.get::<_, String>(1))?
+                .filter_map(Result::ok)
+                .collect();
+            if !cols.iter().any(|c| c == "snapshot_hash") {
+                conn.execute("ALTER TABLE chats ADD COLUMN snapshot_hash TEXT", [])?;
+            }
+        }
 
         // Idempotent column migration for existing DBs created before linked_skill_ids_json
         {
@@ -165,6 +183,10 @@ impl AppStore {
         };
         store.expire_stale_commands_on_startup()?;
         store.ensure_seed_data()?;
+        // แชทเก่าที่มี snapshot อยู่แล้ว: สร้างดัชนีค้นหาให้ครั้งเดียว (ข้ามถ้าเคยทำแล้ว)
+        if let Err(e) = store.backfill_map_index() {
+            tracing::warn!("backfill map index failed: {e}");
+        }
         Ok(store)
     }
 
@@ -690,16 +712,10 @@ Interview the user relentlessly until you reach a shared understanding. Map this
         Ok(self.get_chat(id)?.map(|(s, _)| s))
     }
 
+    /// บันทึกผลสแกน: เขียนลงแชท + อัปเดตดัชนีค้นหา (ถ้าผลเหมือนเดิมจะไม่เขียนซ้ำ)
+    /// ถ้าต้องการรู้ว่าเปลี่ยนไหม/ใช้ depth,nodes อะไร ให้เรียก `ingest_snapshot` โดยตรง
     pub fn save_snapshot(&self, chat_id: &str, snapshot: &Value) -> Result<Option<ChatSummary>> {
-        let now = Utc::now().to_rfc3339();
-        let snap_str = serde_json::to_string(snapshot)?;
-        let conn = self.conn.lock().expect("db lock");
-        conn.execute(
-            "UPDATE chats SET snapshot_json = ?1, snapshot_updated_at = ?2, last_heartbeat_at = ?2, updated_at = ?2 WHERE id = ?3",
-            params![snap_str, now, chat_id],
-        )?;
-        drop(conn);
-        Ok(self.get_chat(chat_id)?.map(|(s, _)| s))
+        Ok(self.ingest_snapshot(chat_id, snapshot, 0, 0)?.chat)
     }
 
     pub fn list_messages(&self, chat_id: &str) -> Result<Vec<MessageRecord>> {
@@ -1215,7 +1231,7 @@ fn map_chat_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSummary> {
     })
 }
 
-fn map_command(row: &rusqlite::Row<'_>) -> rusqlite::Result<RobloxCommand> {
+pub(crate) fn map_command(row: &rusqlite::Row<'_>) -> rusqlite::Result<RobloxCommand> {
     let payload_str: String = row.get(3)?;
     let result_str: Option<String> = row.get(5)?;
     Ok(RobloxCommand {

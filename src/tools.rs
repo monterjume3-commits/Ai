@@ -312,12 +312,13 @@ pub fn tool_definitions_openai() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "trigger_rescan",
-                "description": "Request a fresh live DataModel DEX scan from the connected Roblox session and wait for the updated snapshot to arrive.",
+                "description": "Request a fresh live DataModel DEX scan from the connected Roblox session and wait for the updated snapshot to arrive. Scan results are saved to a searchable index, and a recent scan that already covers the requested depth/nodes is reused instead of scanning again (the result says cached=true). Pass force=true only when you know the map changed since the last scan.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "max_depth": { "type": "integer", "description": "Scan depth 1-8 (default 3)" },
-                        "max_nodes": { "type": "integer", "description": "Max nodes 50-1200 (default 300)" }
+                        "max_nodes": { "type": "integer", "description": "Max nodes 50-1200 (default 300)" },
+                        "force": { "type": "boolean", "description": "Skip the cached scan and rescan the live game (default false)" }
                     },
                     "additionalProperties": false
                 }
@@ -1111,7 +1112,40 @@ fn tool_list_services(state: &AppState, chat_id: &str) -> (bool, String, Value) 
     )
 }
 
+/// แมพของแชทนี้ถูกเก็บเป็นดัชนีค้นหาแล้วหรือยัง — ถ้าแล้วจะค้นด้วย SQL แทนการ parse snapshot ทั้งก้อน
+fn indexed_place(state: &AppState, chat_id: &str) -> Option<(String, crate::mapindex::MapMeta)> {
+    let pk = state.store.place_key_of_chat(chat_id).ok().flatten()?;
+    let meta = state.store.map_meta(&pk).ok().flatten()?;
+    Some((pk, meta))
+}
+
 fn tool_search_instances(state: &AppState, chat_id: &str, args: &Value) -> (bool, String, Value) {
+    if let Some((pk, meta)) = indexed_place(state, chat_id) {
+        let query = args["query"].as_str().unwrap_or("");
+        let class_filter = args["class_name"].as_str().unwrap_or("");
+        let service_filter = args["service"].as_str().unwrap_or("");
+        let limit = args["limit"].as_u64().unwrap_or(40).clamp(1, 100) as usize;
+        match state.store.map_search(&pk, query, class_filter, service_filter, limit) {
+            Ok((total, matches)) => {
+                return (
+                    true,
+                    format!("พบ {} รายการ (แสดง {})", total, matches.len()),
+                    json!({
+                        "query": args["query"],
+                        "class_name": args["class_name"],
+                        "service": args["service"],
+                        "total_matched": total,
+                        "returned": matches.len(),
+                        "snapshot_total_nodes": meta.node_count,
+                        "snapshot_truncated": meta.truncated,
+                        "scanned_age_seconds": meta.age_secs(),
+                        "matches": matches,
+                    }),
+                );
+            }
+            Err(e) => tracing::warn!("map index search failed, falling back to snapshot: {e}"),
+        }
+    }
     let Ok((_, Some(snapshot))) = load_chat_and_snapshot(state, chat_id) else {
         return (false, "ยังไม่มี DEX Snapshot".into(), json!({ "error": "no_snapshot" }));
     };
@@ -1209,10 +1243,6 @@ fn search_node_recursive(
 }
 
 fn tool_inspect_instance(state: &AppState, chat_id: &str, args: &Value) -> (bool, String, Value) {
-    let Ok((_, Some(snapshot))) = load_chat_and_snapshot(state, chat_id) else {
-        return (false, "ยังไม่มี DEX Snapshot".into(), json!({ "error": "no_snapshot" }));
-    };
-
     let raw_path = args["path"].as_str().unwrap_or("").trim();
     if raw_path.is_empty() {
         return (false, "ต้องระบุ path".into(), json!({ "error": "missing_path" }));
@@ -1220,6 +1250,28 @@ fn tool_inspect_instance(state: &AppState, chat_id: &str, args: &Value) -> (bool
     let norm = normalize_path(raw_path);
     let depth = args["depth"].as_u64().unwrap_or(2).clamp(0, 4) as usize;
     let max_children = args["max_children"].as_u64().unwrap_or(60).clamp(1, 150) as usize;
+
+    if let Some((pk, _)) = indexed_place(state, chat_id) {
+        match state.store.map_inspect(&pk, &norm, depth, max_children) {
+            Ok(Some((summary, out))) => return (true, summary, out),
+            Ok(None) => {
+                return (
+                    false,
+                    format!("ไม่พบ path '{raw_path}' ใน snapshot"),
+                    json!({
+                        "error": "not_found",
+                        "path": raw_path,
+                        "hint": "Use search_instances to find exact paths, or run_luau_probe if truncated."
+                    }),
+                );
+            }
+            Err(e) => tracing::warn!("map index inspect failed, falling back to snapshot: {e}"),
+        }
+    }
+
+    let Ok((_, Some(snapshot))) = load_chat_and_snapshot(state, chat_id) else {
+        return (false, "ยังไม่มี DEX Snapshot".into(), json!({ "error": "no_snapshot" }));
+    };
 
     if let Some(svcs) = snapshot["services"].as_array() {
         for svc in svcs {
@@ -1356,15 +1408,6 @@ fn project_subtree(node: &Value, remaining_depth: usize, budget: &mut usize) -> 
 }
 
 fn tool_get_class_stats(state: &AppState, chat_id: &str, args: &Value) -> (bool, String, Value) {
-    let Ok((_, Some(snapshot))) = load_chat_and_snapshot(state, chat_id) else {
-        return (false, "ยังไม่มี DEX Snapshot".into(), json!({ "error": "no_snapshot" }));
-    };
-
-    let service_filter = args["service"].as_str().unwrap_or("").trim().to_ascii_lowercase();
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    let mut samples: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut total = 0usize;
-
     let interesting = [
         "Model",
         "Folder",
@@ -1384,6 +1427,40 @@ fn tool_get_class_stats(state: &AppState, chat_id: &str, args: &Value) -> (bool,
         "BillboardGui",
         "SurfaceGui",
     ];
+
+    if let Some((pk, _)) = indexed_place(state, chat_id) {
+        let service = args["service"].as_str().unwrap_or("");
+        match state.store.map_class_stats(&pk, service, &interesting) {
+            Ok((total, ranked, samples)) => {
+                let class_counts: Vec<Value> = ranked
+                    .iter()
+                    .take(50)
+                    .map(|(cls, cnt)| json!({ "className": cls, "count": cnt }))
+                    .collect();
+                let notable: BTreeMap<String, Vec<String>> = samples.into_iter().collect();
+                return (
+                    true,
+                    format!("สรุป {} ClassName จาก {} instances", ranked.len(), total),
+                    json!({
+                        "service": args["service"],
+                        "total_instances": total,
+                        "unique_classes": ranked.len(),
+                        "class_counts": class_counts,
+                        "notable_samples": notable,
+                    }),
+                );
+            }
+            Err(e) => tracing::warn!("map index class stats failed, falling back to snapshot: {e}"),
+        }
+    }
+
+    let Ok((_, Some(snapshot))) = load_chat_and_snapshot(state, chat_id) else {
+        return (false, "ยังไม่มี DEX Snapshot".into(), json!({ "error": "no_snapshot" }));
+    };
+    let service_filter = args["service"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut samples: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut total = 0usize;
 
     if let Some(svcs) = snapshot["services"].as_array() {
         for svc in svcs {
@@ -1448,10 +1525,6 @@ fn collect_class_stats(
 }
 
 fn tool_find_nearby_instances(state: &AppState, chat_id: &str, args: &Value) -> (bool, String, Value) {
-    let Ok((_, Some(snapshot))) = load_chat_and_snapshot(state, chat_id) else {
-        return (false, "ยังไม่มี DEX Snapshot".into(), json!({ "error": "no_snapshot" }));
-    };
-
     let Some(tx) = args["x"].as_f64() else {
         return (false, "ต้องระบุพิกัด x, y, z".into(), json!({ "error": "missing_coordinates" }));
     };
@@ -1464,6 +1537,28 @@ fn tool_find_nearby_instances(state: &AppState, chat_id: &str, args: &Value) -> 
     let radius = args["radius"].as_f64().unwrap_or(150.0).max(1.0);
     let class_filter = args["class_name"].as_str().unwrap_or("").trim().to_ascii_lowercase();
     let limit = args["limit"].as_u64().unwrap_or(30).clamp(1, 80) as usize;
+
+    if let Some((pk, _)) = indexed_place(state, chat_id) {
+        match state.store.map_nearby(&pk, (tx, ty, tz), radius, &class_filter, limit) {
+            Ok((total, items)) => {
+                return (
+                    true,
+                    format!("พบ {} instances ในรัศมี {:.0} studs", total, radius),
+                    json!({
+                        "origin": { "x": tx, "y": ty, "z": tz },
+                        "radius": radius,
+                        "total_found": total,
+                        "results": items,
+                    }),
+                );
+            }
+            Err(e) => tracing::warn!("map index nearby failed, falling back to snapshot: {e}"),
+        }
+    }
+
+    let Ok((_, Some(snapshot))) = load_chat_and_snapshot(state, chat_id) else {
+        return (false, "ยังไม่มี DEX Snapshot".into(), json!({ "error": "no_snapshot" }));
+    };
 
     let mut found: Vec<(f64, Value)> = Vec::new();
     if let Some(svcs) = snapshot["services"].as_array() {
@@ -1544,6 +1639,45 @@ async fn tool_trigger_rescan(
     let Ok((chat, _)) = load_chat_and_snapshot(state, chat_id) else {
         return (false, "ไม่พบแชทนี้".into(), json!({ "error": "chat_not_found" }));
     };
+
+    let settings = state.store.get_settings().unwrap_or_default();
+    let max_depth = args["max_depth"]
+        .as_u64()
+        .map(|v| v as u32)
+        .unwrap_or(settings.max_depth)
+        .clamp(1, 8);
+    let max_nodes = args["max_nodes"]
+        .as_u64()
+        .map(|v| v as u32)
+        .unwrap_or(settings.max_nodes)
+        .clamp(50, 1500);
+    let force = args["force"].as_bool().unwrap_or(false);
+
+    // มีผลสแกนที่ใหม่พอและครอบคลุมแล้ว → ใช้ของเดิม ไม่ต้องสแกนซ้ำ (ทำก่อนเช็คการเชื่อมต่อ
+    // เพราะข้อมูลที่เก็บไว้ยังใช้ได้แม้สัญญาณ Roblox เพิ่งขาด)
+    if !force {
+        if let Ok(Some(reuse)) =
+            state
+                .store
+                .try_reuse_scan(chat_id, max_depth, max_nodes, settings.scan_cache_ttl_secs)
+        {
+            return (
+                true,
+                format!(
+                    "ใช้ผลสแกนเดิม (อายุ {} วินาที, {} nodes) — ไม่ต้องสแกนซ้ำ",
+                    reuse.age_secs, reuse.node_count
+                ),
+                json!({
+                    "ok": true,
+                    "cached": true,
+                    "age_seconds": reuse.age_secs,
+                    "node_count": reuse.node_count,
+                    "hint": "The map is already scanned and indexed. Use search_instances / inspect_instance / get_class_stats / find_nearby_instances directly. Pass force=true only if the game map changed since this scan."
+                }),
+            );
+        }
+    }
+
     if !chat.connected {
         return (
             false,
@@ -1566,27 +1700,24 @@ async fn tool_trigger_rescan(
         }
     }
 
-    let settings = state.store.get_settings().unwrap_or_default();
-    let max_depth = args["max_depth"]
-        .as_u64()
-        .map(|v| v as u32)
-        .unwrap_or(settings.max_depth)
-        .clamp(1, 8);
-    let max_nodes = args["max_nodes"]
-        .as_u64()
-        .map(|v| v as u32)
-        .unwrap_or(settings.max_nodes)
-        .clamp(50, 1500);
-
-    let cmd = match state.store.enqueue_command(
-        chat_id,
-        "scan",
-        json!({ "maxDepth": max_depth, "maxNodes": max_nodes }),
-    ) {
-        Ok(c) => c,
-        Err(e) => return (false, format!("สั่งสแกนไม่สำเร็จ: {e}"), json!({ "error": e.to_string() })),
+    // มีคำสั่งสแกนที่ยังรอผลอยู่ → รอผลของอันนั้น แทนการสั่งสแกนซ้ำ
+    let cmd = match state.store.find_inflight_scan(chat_id, 30) {
+        Ok(Some(existing)) => existing,
+        _ => {
+            let c = match state.store.enqueue_command(
+                chat_id,
+                "scan",
+                json!({ "maxDepth": max_depth, "maxNodes": max_nodes }),
+            ) {
+                Ok(c) => c,
+                Err(e) => {
+                    return (false, format!("สั่งสแกนไม่สำเร็จ: {e}"), json!({ "error": e.to_string() }))
+                }
+            };
+            state.emit("command_updated", Some(chat_id), json!(c));
+            c
+        }
     };
-    state.emit("command_updated", Some(chat_id), json!(cmd));
 
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {

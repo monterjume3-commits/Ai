@@ -3,6 +3,7 @@
 mod ai;
 mod assets;
 mod localai;
+mod mapindex;
 mod memory;
 mod models;
 mod opencode;

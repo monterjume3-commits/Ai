@@ -140,3 +140,9 @@ cargo test
 ## สัญญาอนุญาต
 
 [MIT](LICENSE) © 2026 [Ryze-x](https://github.com/Ryze-x)
+
+---
+
+## ดัชนีค้นหาแมพ
+
+ผลสแกน DataModel ถูกบันทึกเป็นตารางค้นหาใน SQLite และลดการสแกนซ้ำ — ดูรายละเอียดที่ [README.mapindex.md](README.mapindex.md)

@@ -5,6 +5,7 @@ import {
   Download,
   FileCode2,
   Play,
+  Save,
   Terminal,
   WrapText,
 } from 'lucide-react';
@@ -139,6 +140,8 @@ export interface CodeBlockProps {
   showLineNumbers?: boolean;
   canRun?: boolean;
   onRun?: (code: string, filename: string) => void;
+  /** บันทึกโค้ดนี้ลงที่เก็บสคริปต์ (คืน true ถ้าสำเร็จ) */
+  onSave?: (code: string) => Promise<boolean> | boolean;
   className?: string;
 }
 
@@ -149,9 +152,11 @@ export function CodeBlock({
   showLineNumbers = true,
   canRun = false,
   onRun,
+  onSave,
   className,
 }: CodeBlockProps) {
   const [copied, setCopied] = React.useState(false);
+  const [saved, setSaved] = React.useState(false);
   const [wrapped, setWrapped] = React.useState(false);
   const lines = React.useMemo(() => code.replace(/\n$/, '').split('\n'), [code]);
 
@@ -204,6 +209,28 @@ export function CodeBlock({
             >
               <Play className="size-3" strokeWidth={2} />
               <span>รันใน Roblox</span>
+            </button>
+          )}
+          {isLua && onSave && (
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await onSave(code);
+                if (ok) {
+                  setSaved(true);
+                  window.setTimeout(() => setSaved(false), 1800);
+                }
+              }}
+              title="บันทึกสคริปต์นี้ลงที่เก็บสคริปต์"
+              className={cn(
+                'inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium transition-colors',
+                saved
+                  ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                  : 'border-sky-500/30 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+              )}
+            >
+              {saved ? <Check className="size-3" strokeWidth={2} /> : <Save className="size-3" strokeWidth={2} />}
+              <span>{saved ? 'บันทึกแล้ว' : 'เก็บ'}</span>
             </button>
           )}
           <button
