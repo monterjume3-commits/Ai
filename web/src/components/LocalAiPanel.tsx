@@ -5,6 +5,7 @@ import { apiFetch } from '../lib/api';
 import type { ProviderConfig } from '../types/app';
 
 type LocalAiState = 'ready' | 'loading' | 'stopped' | 'no_model' | 'no_binary';
+type LocalAiFit = 'ok' | 'tight' | 'no' | 'unknown';
 
 interface LocalAiStatus {
   status: LocalAiState;
@@ -14,7 +15,18 @@ interface LocalAiStatus {
   config: { model: string; ctx: number; threads: number; extra_args: string };
   auto_threads: number;
   models: { name: string; size: number }[];
-  catalog: { id: string; name: string; file: string; size_mb: number; note: string }[];
+  catalog: {
+    id: string;
+    name: string;
+    file: string;
+    size_mb: number;
+    note: string;
+    min_ram_mb: number;
+    tier: number;
+    fit: LocalAiFit;
+  }[];
+  ram: { total_mb: number; available_mb: number } | null;
+  recommended: string | null;
   download: {
     active: boolean;
     done: boolean;
@@ -33,6 +45,17 @@ const STATE_LABEL: Record<LocalAiState, { text: string; cls: string }> = {
   no_model: { text: 'ยังไม่มีโมเดล', cls: 'bg-sky-500/15 text-sky-300' },
   no_binary: { text: 'ไม่พบ llama-server', cls: 'bg-red-500/15 text-red-300' },
 };
+
+const FIT_LABEL: Record<LocalAiFit, { text: string; cls: string } | null> = {
+  ok: { text: 'แรมพอ', cls: 'bg-emerald-500/15 text-emerald-300' },
+  tight: { text: 'แรมตึง', cls: 'bg-amber-500/15 text-amber-300' },
+  no: { text: 'แรมไม่พอ', cls: 'bg-red-500/15 text-red-300' },
+  unknown: null,
+};
+
+function fmtMb(mb: number): string {
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
 
 function fmtBytes(n: number): string {
   if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(2)} GB`;
@@ -153,6 +176,8 @@ export function LocalAiPanel({
   const pct = dl.total > 0 ? Math.min(100, Math.round((dl.downloaded / dl.total) * 100)) : 0;
   const running = st.status === 'ready' || st.status === 'loading';
   const canStart = !running && st.binary !== null && st.config.model !== '';
+  const recommended = st.catalog.find((c) => c.id === st.recommended) ?? null;
+  const recommendedHave = recommended ? st.models.some((m) => m.name === recommended.file) : false;
 
   return (
     <div className="space-y-4">
@@ -233,8 +258,62 @@ export function LocalAiPanel({
       {/* Catalog */}
       <div className="space-y-2">
         <div className="text-xs font-semibold text-[var(--muted)]">ดาวน์โหลดโมเดลฟรี (ลิขสิทธิ์เปิด)</div>
+
+        {/* RAM check + recommendation */}
+        <div className="space-y-2 rounded-xl border border-[var(--line-strong)] bg-[var(--card)] p-3 text-xs">
+          {st.ram ? (
+            <>
+              <div className="text-[var(--text)]">
+                แรมเครื่องนี้: ว่าง {fmtMb(st.ram.available_mb)} จากทั้งหมด {fmtMb(st.ram.total_mb)}
+              </div>
+              {running && (
+                <div className="text-[10.5px] text-[var(--faint)]">
+                  ตอนนี้โมเดลกำลังรันอยู่ จึงกินแรมไปส่วนหนึ่ง ถ้าจะเทียบโมเดลให้ชัด ให้กดหยุดก่อนแล้วรีเฟรช
+                </div>
+              )}
+              {recommended ? (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[10.5px] text-[var(--faint)]">เหมาะกับเครื่องนี้</div>
+                    <div className="truncate font-semibold text-[var(--text)]">{recommended.name}</div>
+                    {recommended.fit === 'tight' && (
+                      <div className="text-[10.5px] text-amber-300">แรมว่างตอนนี้น้อย ปิดแอปอื่นก่อนเริ่มใช้</div>
+                    )}
+                  </div>
+                  {recommendedHave ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void handleSelect(recommended.file)}
+                      disabled={busy || st.config.model === recommended.file}
+                    >
+                      <Check className="size-3.5" />
+                      <span>{st.config.model === recommended.file ? 'ใช้อยู่' : 'ใช้ตัวนี้'}</span>
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => void handleDownload({ id: recommended.id })}
+                      disabled={busy || dl.active}
+                    >
+                      <Download className="size-3.5" />
+                      <span>ดาวน์โหลด</span>
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className="text-amber-300">แรมเครื่องนี้น้อยกว่าที่โมเดลในรายการต้องการ ลองปิดแอปอื่นแล้วกดรีเฟรช</div>
+              )}
+            </>
+          ) : (
+            <div className="text-[var(--faint)]">ตรวจแรมบนระบบนี้ไม่ได้ เลือกโมเดลเองโดยดูค่า "แรมประมาณ" ในแต่ละรายการ</div>
+          )}
+        </div>
+
         {st.catalog.map((c) => {
           const have = st.models.some((m) => m.name === c.file);
+          const fit = FIT_LABEL[c.fit];
           return (
             <div
               key={c.id}
@@ -242,8 +321,14 @@ export function LocalAiPanel({
             >
               <div className="min-w-0">
                 <div className="truncate text-xs font-semibold text-[var(--text)]">{c.name}</div>
-                <div className="mt-0.5 text-[10.5px] text-[var(--faint)]">
-                  ~{c.size_mb} MB · {c.note}
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--faint)]">
+                  {c.id === st.recommended && (
+                    <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-sky-300">แนะนำสำหรับเครื่องนี้</span>
+                  )}
+                  {fit && <span className={cn('rounded-md px-1.5 py-0.5', fit.cls)}>{fit.text}</span>}
+                  <span>
+                    ~{c.size_mb} MB · {c.note}
+                  </span>
                 </div>
               </div>
               {have ? (

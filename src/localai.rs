@@ -39,17 +39,13 @@ pub struct CatalogItem {
     pub url: &'static str,
     pub size_mb: u32,
     pub note: &'static str,
+    /// RAM (MB) the phone should have for this model at the default 4096 context.
+    pub min_ram_mb: u32,
+    /// Rough capability tier (higher = smarter, slower, needs more RAM).
+    pub tier: u8,
 }
 
 pub const CATALOG: &[CatalogItem] = &[
-    CatalogItem {
-        id: "qwen2.5-1.5b",
-        name: "Qwen2.5 1.5B Instruct (แนะนำ)",
-        file: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        size_mb: 1120,
-        note: "Apache-2.0 · สมดุลความเร็วกับความฉลาด · แรมประมาณ 2 GB",
-    },
     CatalogItem {
         id: "qwen2.5-0.5b",
         name: "Qwen2.5 0.5B Instruct (เบาสุด)",
@@ -57,8 +53,120 @@ pub const CATALOG: &[CatalogItem] = &[
         url: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
         size_mb: 400,
         note: "Apache-2.0 · เร็วมาก แต่เรียกเครื่องมือได้ไม่แม่น",
+        min_ram_mb: 1024,
+        tier: 1,
+    },
+    CatalogItem {
+        id: "qwen2.5-1.5b",
+        name: "Qwen2.5 1.5B Instruct",
+        file: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        size_mb: 1120,
+        note: "Apache-2.0 · สมดุลความเร็วกับความฉลาด · แรมประมาณ 2 GB",
+        min_ram_mb: 2048,
+        tier: 2,
+    },
+    CatalogItem {
+        id: "qwen2.5-coder-1.5b",
+        name: "Qwen2.5 Coder 1.5B Instruct",
+        file: "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+        url: "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+        size_mb: 1120,
+        note: "Apache-2.0 · เน้นเขียนโค้ด (Luau) · แรมประมาณ 2 GB",
+        min_ram_mb: 2048,
+        tier: 2,
+    },
+    CatalogItem {
+        id: "qwen2.5-3b",
+        name: "Qwen2.5 3B Instruct",
+        file: "qwen2.5-3b-instruct-q4_k_m.gguf",
+        url: "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+        size_mb: 2000,
+        note: "ฉลาดขึ้นชัดเจน เรียกเครื่องมือแม่นกว่า · ช้ากว่า · แรมประมาณ 3.5 GB",
+        min_ram_mb: 3584,
+        tier: 3,
+    },
+    CatalogItem {
+        id: "qwen2.5-coder-3b",
+        name: "Qwen2.5 Coder 3B Instruct",
+        file: "qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+        url: "https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+        size_mb: 2000,
+        note: "เน้นเขียนโค้ด (Luau) · แรมประมาณ 3.5 GB",
+        min_ram_mb: 3584,
+        tier: 3,
+    },
+    CatalogItem {
+        id: "qwen3-4b",
+        name: "Qwen3 4B",
+        file: "Qwen3-4B-Q4_K_M.gguf",
+        url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+        size_mb: 2500,
+        note: "Apache-2.0 · ฉลาดสุดในรายการ ภาษาไทยดีกว่า แต่ช้าและต้องใช้ llama-server รุ่นใหม่ · แรมประมาณ 4.5 GB",
+        min_ram_mb: 4608,
+        tier: 4,
     },
 ];
+
+// ---------------------------------------------------------------- RAM check
+
+/// (total_mb, available_mb) parsed from the text of `/proc/meminfo`.
+fn parse_meminfo(text: &str) -> Option<(u64, u64)> {
+    let kb = |key: &str| -> Option<u64> {
+        text.lines().find_map(|l| {
+            let rest = l.strip_prefix(key)?;
+            rest.split_whitespace().next()?.parse::<u64>().ok()
+        })
+    };
+    let total = kb("MemTotal:")? / 1024;
+    let avail = kb("MemAvailable:")? / 1024;
+    Some((total, avail))
+}
+
+/// Device RAM in MB as (total, available). Works on Linux, Android and Termux;
+/// returns None where `/proc/meminfo` does not exist (e.g. Windows).
+pub fn read_ram_mb() -> Option<(u64, u64)> {
+    parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?)
+}
+
+/// "ok" = enough free RAM now, "tight" = fits the device but free RAM is low
+/// right now (close other apps), "no" = device RAM too small, "unknown".
+pub fn ram_fit(min_ram_mb: u32, ram: Option<(u64, u64)>) -> &'static str {
+    let Some((total, avail)) = ram else {
+        return "unknown";
+    };
+    let need = min_ram_mb as u64;
+    if total < need {
+        "no"
+    } else if avail < need {
+        "tight"
+    } else {
+        "ok"
+    }
+}
+
+/// Best model for this device: the highest tier that fits in free RAM (first in
+/// catalog order on ties). If nothing fits right now, the smallest model that
+/// still fits the device's total RAM. None when RAM is unknown or too small.
+pub fn recommend_model(ram: Option<(u64, u64)>) -> Option<&'static str> {
+    if ram.is_none() {
+        return None;
+    }
+    let mut best: Option<&CatalogItem> = None;
+    for c in CATALOG {
+        if ram_fit(c.min_ram_mb, ram) == "ok" && best.map_or(true, |b| c.tier > b.tier) {
+            best = Some(c);
+        }
+    }
+    if best.is_none() {
+        for c in CATALOG {
+            if ram_fit(c.min_ram_mb, ram) == "tight" && best.map_or(true, |b| c.tier < b.tier) {
+                best = Some(c);
+            }
+        }
+    }
+    best.map(|c| c.id)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalAiConfig {
@@ -528,12 +636,15 @@ async fn status_json(state: &AppState) -> Value {
     }
     installed.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
 
+    let ram = read_ram_mb();
     let catalog: Vec<Value> = CATALOG
         .iter()
         .map(|c| {
             json!({
                 "id": c.id, "name": c.name, "file": c.file,
                 "size_mb": c.size_mb, "note": c.note,
+                "min_ram_mb": c.min_ram_mb, "tier": c.tier,
+                "fit": ram_fit(c.min_ram_mb, ram),
             })
         })
         .collect();
@@ -552,6 +663,8 @@ async fn status_json(state: &AppState) -> Value {
         "auto_threads": auto_threads(),
         "models": installed,
         "catalog": catalog,
+        "ram": ram.map(|(t, a)| json!({ "total_mb": t, "available_mb": a })),
+        "recommended": recommend_model(ram),
         "download": download,
         "log_tail": if status == "ready" { String::new() } else { log_tail(state) },
     })
@@ -726,6 +839,43 @@ mod tests {
             assert!(c.url.starts_with("https://huggingface.co/"));
             assert_eq!(sanitize_filename(c.file).as_deref(), Some(c.file));
             assert!(c.url.ends_with(c.file));
+        }
+    }
+
+    #[test]
+    fn meminfo_is_parsed() {
+        let t = "MemTotal:        5765432 kB\nMemFree:          100000 kB\nMemAvailable:    2048000 kB\n";
+        assert_eq!(parse_meminfo(t), Some((5630, 2000)));
+        assert_eq!(parse_meminfo("nothing useful"), None);
+    }
+
+    #[test]
+    fn ram_fit_levels() {
+        assert_eq!(ram_fit(2048, None), "unknown");
+        assert_eq!(ram_fit(2048, Some((1500, 1400))), "no");
+        assert_eq!(ram_fit(2048, Some((4000, 1000))), "tight");
+        assert_eq!(ram_fit(2048, Some((4000, 3000))), "ok");
+    }
+
+    #[test]
+    fn recommendation_follows_ram() {
+        assert_eq!(recommend_model(None), None);
+        assert_eq!(recommend_model(Some((700, 500))), None);
+        assert_eq!(recommend_model(Some((1500, 1200))), Some("qwen2.5-0.5b"));
+        // nothing fits in free RAM right now -> smallest model that fits the device
+        assert_eq!(recommend_model(Some((3000, 800))), Some("qwen2.5-0.5b"));
+        // plenty of RAM -> the highest tier
+        let top = CATALOG.iter().map(|c| c.tier).max().unwrap();
+        let id = recommend_model(Some((12000, 9000))).unwrap();
+        assert_eq!(CATALOG.iter().find(|c| c.id == id).unwrap().tier, top);
+    }
+
+    #[test]
+    fn catalog_ids_are_unique_and_sane() {
+        for (i, c) in CATALOG.iter().enumerate() {
+            assert!(c.min_ram_mb as u64 >= c.size_mb as u64);
+            assert!(c.tier >= 1);
+            assert!(CATALOG.iter().skip(i + 1).all(|o| o.id != c.id && o.file != c.file));
         }
     }
 
