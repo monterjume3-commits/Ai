@@ -45,18 +45,18 @@ export function ModelPicker({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex h-9 max-w-[280px] items-center gap-2 rounded-full border border-[var(--line-strong)] bg-[var(--panel)] px-3.5 text-xs transition-colors hover:bg-[var(--panel-subtle)]"
+        className="inline-flex h-9 max-w-[280px] items-center gap-2 rounded-full border border-[var(--line-strong)] bg-[var(--panel)] px-3.5 text-xs transition-colors hover:bg-[var(--panel-subtle)] max-md:h-auto max-md:gap-1 max-md:border-0 max-md:bg-transparent max-md:px-0 max-md:py-0.5"
       >
         {providerId === 'opencode' ? (
           <Terminal className="size-3.5 shrink-0 text-emerald-400" strokeWidth={2} />
         ) : (
           <Cpu className="size-3.5 shrink-0 text-sky-400" strokeWidth={2} />
         )}
-        <span className="truncate font-semibold text-[var(--text)]">{shortModel}</span>
+        <span className="truncate font-semibold text-[var(--text)] max-md:font-medium max-md:text-[var(--accent)]">{shortModel}</span>
         <span className="hidden truncate text-[11px] text-[var(--faint)] sm:inline">
           {activeProviderName}
         </span>
-        <ChevronDown className="size-3.5 shrink-0 text-[var(--muted)]" />
+        <ChevronDown className="size-3.5 shrink-0 text-[var(--muted)] max-md:text-[var(--accent)]" />
       </button>
 
       <PopupPanel

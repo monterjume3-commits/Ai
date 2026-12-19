@@ -64,6 +64,13 @@ const QUICK_PROMPTS = [
   'ช่วยเขียนสคริปต์ Luau ตรวจสอบ Instance ใน ReplicatedStorage',
 ];
 
+const QUICK_CHIPS: { label: string; prompt: string }[] = [
+  { label: '🗺️ วิเคราะห์ Map', prompt: QUICK_PROMPTS[0] },
+  { label: '📁 Workspace', prompt: QUICK_PROMPTS[1] },
+  { label: '🎨 สร้าง UI', prompt: QUICK_PROMPTS[2] },
+  { label: '📜 ตรวจ Lua', prompt: QUICK_PROMPTS[3] },
+];
+
 const DEFAULT_SETTINGS: AppSettings = {
   bridge_port: 18840,
   public_base_url: '',
@@ -1206,7 +1213,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
         {/* TOP HEADER BAR (exact 1:1 from screenshot) */}
         <header className="ryzex-header flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--side-solid)] px-4">
           <div className="ryzex-header-title min-w-0">
-            <h1 className="truncate text-sm font-semibold text-[var(--text)]">
+            <h1 className="truncate text-base font-medium text-[var(--text)] md:text-sm md:font-semibold">
               {activeChat?.title || 'Roblox Chat'}
             </h1>
             <p className="ryzex-overlay-hide truncate text-[11px] text-[var(--faint)]">
@@ -1311,7 +1318,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                     จากนั้นลองสั่งงานด้านล่าง (รองรับทั้ง OpenCode และผู้ให้บริการ AI ที่เพิ่มเอง)
                   </p>
 
-                  <div className="mt-5 grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="mt-5 grid w-full grid-cols-1 gap-2 sm:grid-cols-2 max-md:hidden">
                     {QUICK_PROMPTS.map((prompt) => (
                       <button
                         key={prompt}
@@ -1798,7 +1805,20 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                 </div>
               )}
 
-              <div className="relative rounded-2xl border border-[var(--line-strong)] bg-[var(--card)] p-3 focus-within:border-[var(--accent)]/70">
+              <div className="no-scrollbar -mx-1 mb-2 flex gap-2 overflow-x-auto px-1 md:hidden">
+                {QUICK_CHIPS.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => handleSend(chip.prompt)}
+                    className="shrink-0 rounded-full border border-[var(--line-strong)] bg-[var(--card)] px-3 py-1.5 text-xs text-[var(--muted)] active:bg-[var(--panel-subtle)]"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative rounded-2xl border border-[var(--line-strong)] bg-[var(--card)] p-3 focus-within:border-[var(--accent)]/70 max-md:rounded-[26px] max-md:px-4 max-md:pt-3.5 max-md:pb-2.5 max-md:shadow-[0_4px_24px_rgba(0,0,0,0.12)]">
                 {slashOpen && (
                   <SlashCommandMenu
                     items={slashItems}

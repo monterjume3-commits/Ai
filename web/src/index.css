@@ -289,6 +289,8 @@
   /* Header: title on the first row, model picker + port on the second.
      No overflow here, otherwise dropdowns opened from the header get clipped. */
   .ryzex-header {
+    border-bottom: 0;
+    background: var(--bg);
     height: auto;
     min-height: 3.5rem;
     flex-wrap: wrap;

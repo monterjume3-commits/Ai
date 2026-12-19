@@ -72,13 +72,14 @@ export function PopupPanel({
   if (isMobile) {
     return createPortal(
       <div className="fixed inset-0 z-[70] flex flex-col justify-end">
-        <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden="true" />
+        <div className="absolute inset-0 bg-black/40 backdrop-blur-[1px]" onClick={onClose} aria-hidden="true" />
         <div
           role="dialog"
           aria-label={title}
-          className="relative flex max-h-[85dvh] flex-col overflow-hidden rounded-t-2xl border border-b-0 border-[var(--line-strong)] bg-[var(--panel)] pb-[env(safe-area-inset-bottom)] shadow-2xl"
+          className="relative flex max-h-[85dvh] flex-col overflow-hidden rounded-t-3xl border border-b-0 border-[var(--line-strong)] bg-[var(--panel)] pb-[env(safe-area-inset-bottom)] shadow-2xl"
         >
-          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--line)] px-4 py-2.5">
+          <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[var(--line-strong)]" aria-hidden="true" />
+          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--line)] px-5 py-3">
             <div className="min-w-0">
               <div className="text-sm font-semibold text-[var(--text)]">{title}</div>
               {subtitle && (
