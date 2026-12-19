@@ -1216,13 +1216,6 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
             <h1 className="truncate text-base font-medium text-[var(--text)] md:text-sm md:font-semibold">
               {activeChat?.title || 'Roblox Chat'}
             </h1>
-            <p className="ryzex-overlay-hide truncate text-[11px] text-[var(--faint)]">
-              {normalChat
-                ? 'สนทนาทั่วไป — ไม่ใช้เครื่องมือหรือบริบท Roblox'
-                : activeChat?.connected
-                  ? 'เชื่อมต่อแล้ว — AI วิเคราะห์ Runtime ของแชทนี้ได้'
-                  : 'รอการเชื่อมต่อ — รันสคริปต์ Connector เพื่อเชื่อม DataModel เข้ากับแชทนี้'}
-            </p>
           </div>
 
           <div className="ryzex-header-tools flex shrink-0 items-center gap-2">
@@ -2038,9 +2031,6 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                 </div>
               </div>
 
-              <div className="ryzex-overlay-hide text-center text-[10.5px] text-[var(--faint)]">
-                AI อาจสร้างโค้ดผิดพลาดได้ โปรดตรวจสอบก่อนกดรัน — รันโลคอลด้วย Rust + SQLite
-              </div>
             </div>
           </main>
 
