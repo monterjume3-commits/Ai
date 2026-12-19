@@ -1,6 +1,8 @@
 import * as React from 'react';
 import {
   Check,
+  Gamepad2,
+  MessageSquare,
   Moon,
   Pencil,
   Plus,
@@ -20,7 +22,7 @@ interface ChatSidebarProps {
   theme: 'dark' | 'light';
   width: number;
   onSelect: (id: string) => void;
-  onCreate: () => void;
+  onCreate: (mode: 'normal' | 'roblox') => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onOpenSettings: (tab?: 'providers' | 'opencode' | 'roblox') => void;
@@ -42,6 +44,33 @@ export function ChatSidebar({
   const [query, setQuery] = React.useState('');
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draftTitle, setDraftTitle] = React.useState('');
+  const [newMenuOpen, setNewMenuOpen] = React.useState(false);
+  const newMenuRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!newMenuOpen) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (newMenuRef.current && !newMenuRef.current.contains(e.target as Node)) {
+        setNewMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNewMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [newMenuOpen]);
+
+  const pickMode = (mode: 'normal' | 'roblox') => {
+    setNewMenuOpen(false);
+    onCreate(mode);
+  };
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -74,19 +103,54 @@ export function ChatSidebar({
       style={{ width }}
       className="flex h-full shrink-0 flex-col border-r border-[var(--line)] bg-[var(--side-solid)] select-none"
     >
-      {/* Header: แชท Roblox + ใหม่ */}
+      {/* Header: แชท + ใหม่ (เลือกโหมดตอนสร้าง) */}
       <div className="flex items-center justify-between gap-2 px-3.5 pt-3.5 pb-2.5">
         <span className="text-[0.95rem] font-semibold tracking-tight text-[var(--text)]">
-          แชท Roblox
+          แชท
         </span>
-        <button
-          type="button"
-          onClick={onCreate}
-          className="inline-flex h-8 items-center gap-1 rounded-full bg-zinc-900 px-3.5 text-xs font-semibold max-md:h-10 text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
-        >
-          <Plus className="size-3.5" strokeWidth={2.25} />
-          <span>ใหม่</span>
-        </button>
+        <div ref={newMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setNewMenuOpen((v) => !v)}
+            aria-haspopup="menu"
+            aria-expanded={newMenuOpen}
+            className="inline-flex h-8 items-center gap-1 rounded-full bg-zinc-900 px-3.5 text-xs font-semibold max-md:h-10 text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
+          >
+            <Plus className="size-3.5" strokeWidth={2.25} />
+            <span>ใหม่</span>
+          </button>
+          {newMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-full z-30 mt-1.5 w-56 overflow-hidden rounded-xl border border-[var(--line-strong)] bg-[var(--side-solid)] p-1 shadow-lg"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => pickMode('normal')}
+                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--panel-subtle)]"
+              >
+                <MessageSquare className="mt-0.5 size-4 shrink-0 text-[var(--muted)]" />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-semibold text-[var(--text)]">แชททั่วไป</span>
+                  <span className="block text-[11px] text-[var(--muted)]">คุยกับ AI ทั่วไป ไม่ต้องเชื่อม Roblox</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => pickMode('roblox')}
+                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--panel-subtle)]"
+              >
+                <Gamepad2 className="mt-0.5 size-4 shrink-0 text-[var(--muted)]" />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-semibold text-[var(--text)]">โหมด Roblox</span>
+                  <span className="block text-[11px] text-[var(--muted)]">ผู้ช่วยสร้างเกม เชื่อม Roblox Studio/เกม</span>
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Search */}
@@ -162,8 +226,15 @@ export function ChatSidebar({
                 </div>
               ) : (
                 <>
-                  <div className="truncate text-[0.84rem] font-semibold text-[var(--text)]">
-                    {chat.title}
+                  <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1 truncate text-[0.84rem] font-semibold text-[var(--text)]">
+                      {chat.title}
+                    </div>
+                    {chat.chat_mode === 'normal' && (
+                      <span className="shrink-0 rounded-full border border-[var(--line-strong)] px-1.5 py-px text-[10px] font-medium text-[var(--muted)]">
+                        ทั่วไป
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 truncate text-[11px] text-[var(--muted)]">
                     {shortModel} · {playerTag}

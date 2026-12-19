@@ -161,6 +161,13 @@ impl AppStore {
             if !cols.iter().any(|c| c == "snapshot_hash") {
                 conn.execute("ALTER TABLE chats ADD COLUMN snapshot_hash TEXT", [])?;
             }
+            // โหมดของแชท (roblox | normal) เลือกตอนสร้างแชท — แชทเก่าเป็น roblox
+            if !cols.iter().any(|c| c == "chat_mode") {
+                conn.execute(
+                    "ALTER TABLE chats ADD COLUMN chat_mode TEXT NOT NULL DEFAULT 'roblox'",
+                    [],
+                )?;
+            }
         }
 
         // Idempotent column migration for existing DBs created before linked_skill_ids_json
@@ -544,7 +551,7 @@ Interview the user relentlessly until you reach a shared understanding. Map this
         let mut stmt = conn.prepare(
             "SELECT id, title, session_code, roblox_token, provider_id, model, opencode_session_id,
                     connected, player_json, game_json, executor, connected_at, last_heartbeat_at,
-                    snapshot_json, snapshot_updated_at, created_at, updated_at
+                    snapshot_json, snapshot_updated_at, created_at, updated_at, chat_mode
              FROM chats ORDER BY updated_at DESC",
         )?;
         let rows = stmt.query_map([], map_chat_summary)?;
@@ -560,7 +567,7 @@ Interview the user relentlessly until you reach a shared understanding. Map this
         conn.query_row(
             "SELECT id, title, session_code, roblox_token, provider_id, model, opencode_session_id,
                     connected, player_json, game_json, executor, connected_at, last_heartbeat_at,
-                    snapshot_json, snapshot_updated_at, created_at, updated_at
+                    snapshot_json, snapshot_updated_at, created_at, updated_at, chat_mode
              FROM chats WHERE id = ?1",
             params![id],
             |row| {
@@ -579,7 +586,7 @@ Interview the user relentlessly until you reach a shared understanding. Map this
         conn.query_row(
             "SELECT id, title, session_code, roblox_token, provider_id, model, opencode_session_id,
                     connected, player_json, game_json, executor, connected_at, last_heartbeat_at,
-                    snapshot_json, snapshot_updated_at, created_at, updated_at
+                    snapshot_json, snapshot_updated_at, created_at, updated_at, chat_mode
              FROM chats WHERE roblox_token = ?1",
             params![token],
             map_chat_summary,
@@ -594,6 +601,22 @@ Interview the user relentlessly until you reach a shared understanding. Map this
         provider_id: Option<&str>,
         model: Option<&str>,
     ) -> Result<ChatSummary> {
+        self.create_chat_with_mode(title, provider_id, model, None)
+    }
+
+    /// chat_mode: "normal" = แชททั่วไป, อย่างอื่น/None = โหมด Roblox
+    pub fn create_chat_with_mode(
+        &self,
+        title: Option<&str>,
+        provider_id: Option<&str>,
+        model: Option<&str>,
+        chat_mode: Option<&str>,
+    ) -> Result<ChatSummary> {
+        let mode = if chat_mode.map(str::trim) == Some("normal") {
+            "normal"
+        } else {
+            "roblox"
+        };
         let now = Utc::now().to_rfc3339();
         let id = format!("chat_{}", uuid::Uuid::new_v4().simple());
         let session_code = random_prefixed_token("rbs_u_", 14);
@@ -601,15 +624,15 @@ Interview the user relentlessly until you reach a shared understanding. Map this
         let title_str = title
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("Roblox Chat");
+            .unwrap_or(if mode == "normal" { "New Chat" } else { "Roblox Chat" });
         let prov = provider_id.unwrap_or("opencode");
         let mdl = model.unwrap_or("");
 
         let conn = self.conn.lock().expect("db lock");
         conn.execute(
-            "INSERT INTO chats (id, title, session_code, roblox_token, provider_id, model, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![id, title_str, session_code, roblox_token, prov, mdl, now, now],
+            "INSERT INTO chats (id, title, session_code, roblox_token, provider_id, model, created_at, updated_at, chat_mode)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![id, title_str, session_code, roblox_token, prov, mdl, now, now, mode],
         )?;
         drop(conn);
         Ok(self.get_chat(&id)?.expect("inserted chat").0)
@@ -1228,6 +1251,7 @@ fn map_chat_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSummary> {
         total_services,
         created_at: row.get(15)?,
         updated_at: row.get(16)?,
+        chat_mode: row.get(17)?,
     })
 }
 

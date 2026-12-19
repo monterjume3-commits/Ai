@@ -38,6 +38,10 @@ pub struct AttachmentItem {
     pub data_url: Option<String>,
 }
 
+pub fn default_chat_mode() -> String {
+    "roblox".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatSummary {
     pub id: String,
@@ -46,6 +50,9 @@ pub struct ChatSummary {
     pub roblox_token: String,
     pub provider_id: String,
     pub model: String,
+    /// "roblox" (โหมดผู้ช่วย Roblox) หรือ "normal" (แชททั่วไป) — เลือกตอนสร้างแชท
+    #[serde(default = "default_chat_mode")]
+    pub chat_mode: String,
     pub opencode_session_id: Option<String>,
     pub connected: bool,
     pub player: Option<RobloxPlayerInfo>,

@@ -29,6 +29,8 @@ export interface ChatSummary {
   roblox_token: string;
   provider_id: string;
   model: string;
+  /** 'roblox' = โหมดผู้ช่วย Roblox, 'normal' = แชททั่วไป (เลือกตอนสร้างแชท) */
+  chat_mode?: 'roblox' | 'normal';
   opencode_session_id?: string | null;
   connected: boolean;
   player?: RobloxPlayerInfo | null;

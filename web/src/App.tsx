@@ -141,8 +141,6 @@ export function App() {
   const [settings, setSettings] = React.useState<AppSettings>(DEFAULT_SETTINGS);
   const [opencode, setOpencode] = React.useState<OpenCodeStatus>(DEFAULT_OPENCODE);
   const [serverPort, setServerPort] = React.useState<number>(18840);
-  const [normalChat, setNormalChat] = React.useState(false);
-  const normalChatRef = React.useRef(false);
 
   const [mobilePane, setMobilePane] = React.useState<'chats' | 'chat' | 'dex'>('chat');
   const isMobile = useIsMobile();
@@ -239,7 +237,7 @@ export function App() {
             provider_id: providerId,
             model,
             skill_ids: pinnedSkillIdsRef.current,
-            chat_mode: normalChatRef.current ? 'normal' : 'roblox',
+            chat_mode: chatObj?.chat_mode === 'normal' ? 'normal' : 'roblox',
           }),
         });
         // Synchronous slash commands (e.g. queued /compact) finish immediately without an AI stream
@@ -627,7 +625,7 @@ export function App() {
     loadChatDetail(id);
   };
 
-  const handleCreateChat = async () => {
+  const handleCreateChat = async (mode: 'normal' | 'roblox' = 'roblox') => {
     const cur = detailRef.current?.chat || chats.find((c) => c.id === activeChatId);
     const enabledProv = providers.find((p) => p.enabled !== false);
     const defaultProv =
@@ -643,9 +641,10 @@ export function App() {
       const res = await apiFetch<{ chat: ChatSummary }>('/api/chats', {
         method: 'POST',
         body: JSON.stringify({
-          title: 'Roblox Chat',
+          title: mode === 'normal' ? 'แชทใหม่' : 'Roblox Chat',
           provider_id: defaultProv,
           model: defaultModel,
+          chat_mode: mode,
         }),
       });
       setChats((prev) => [res.chat, ...prev.filter((c) => c.id !== res.chat.id)]);
@@ -1023,7 +1022,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
           provider_id: providerId,
           model,
           skill_ids: pinnedSkillIdsRef.current,
-          chat_mode: normalChatRef.current ? 'normal' : 'roblox',
+          chat_mode: chatObj?.chat_mode === 'normal' ? 'normal' : 'roblox',
           ...(messageId ? { message_id: messageId } : {}),
         }),
       });
@@ -1189,8 +1188,8 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
             handleSelectChat(id);
             setMobilePane('chat');
           }}
-          onCreate={() => {
-            void handleCreateChat();
+          onCreate={(mode) => {
+            void handleCreateChat(mode);
             setMobilePane('chat');
           }}
           onRename={handleRenameChat}
@@ -1219,19 +1218,6 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
           </div>
 
           <div className="ryzex-header-tools flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !normalChatRef.current;
-                normalChatRef.current = next;
-                setNormalChat(next);
-              }}
-              aria-pressed={normalChat}
-              title="สลับระหว่างแชททั่วไปกับโหมดผู้ช่วย Roblox"
-              className="rounded-lg border border-[var(--line-strong)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text)] hover:bg-[var(--panel-subtle)]"
-            >
-              {normalChat ? 'แชททั่วไป' : 'โหมด Roblox'}
-            </button>
             <div className="flex items-center max-md:hidden">
               <SkillPicker
                 skills={skills}

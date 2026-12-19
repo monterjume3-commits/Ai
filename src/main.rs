@@ -992,6 +992,7 @@ mod tests {
             roblox_token: "rbt_1".into(),
             provider_id: "opencode".into(),
             model: "m".into(),
+            chat_mode: "roblox".to_string(),
             opencode_session_id: None,
             connected: false,
             player: None,

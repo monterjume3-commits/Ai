@@ -182,16 +182,20 @@ struct CreateChatBody {
     title: Option<String>,
     provider_id: Option<String>,
     model: Option<String>,
+    /// "normal" | "roblox" (ค่าเริ่มต้น roblox)
+    #[serde(default)]
+    chat_mode: Option<String>,
 }
 
 async fn create_chat(
     State(state): State<AppState>,
     Json(body): Json<CreateChatBody>,
 ) -> Response {
-    match state.store.create_chat(
+    match state.store.create_chat_with_mode(
         body.title.as_deref(),
         body.provider_id.as_deref(),
         body.model.as_deref(),
+        body.chat_mode.as_deref(),
     ) {
         Ok(chat) => {
             state.emit("chat_created", Some(&chat.id), json!(chat));
@@ -764,6 +768,7 @@ struct SendMessageBody {
     #[serde(default)]
     skill_ids: Vec<String>,
     #[serde(default)]
+    #[allow(dead_code)]
     chat_mode: String,
 }
 
@@ -1059,6 +1064,7 @@ async fn send_message(
         body.content.trim().to_string()
     };
 
+    let normal_mode = chat.chat_mode == "normal";
     spawn_ai_turn(
         state,
         id,
@@ -1069,7 +1075,7 @@ async fn send_message(
         effective_prompt,
         body.attachments,
         effective_skill_ids,
-        body.chat_mode == "normal",
+        normal_mode,
         None,
     );
 
@@ -1084,6 +1090,7 @@ struct ResumeBody {
     #[serde(default)]
     skill_ids: Vec<String>,
     #[serde(default)]
+    #[allow(dead_code)]
     chat_mode: String,
 }
 
@@ -1223,6 +1230,7 @@ async fn resume_generation(
     // Case 1: App stopped before AI even created a draft row (last message is user's prompt)
     if req.message_id.is_none() && messages.last().map(|m| m.role.as_str()) == Some("user") {
         let last_user = messages.last().unwrap().clone();
+        let normal_mode = chat.chat_mode == "normal";
         spawn_ai_turn(
             state,
             id,
@@ -1233,7 +1241,7 @@ async fn resume_generation(
             last_user.content.clone(),
             last_user.attachments.clone(),
             req.skill_ids,
-            req.chat_mode == "normal",
+            normal_mode,
             None,
         );
         return Json(json!({ "ok": true, "resumed": true, "message": last_user })).into_response();
@@ -1303,6 +1311,7 @@ async fn resume_generation(
         prior_duration_ms,
     };
 
+    let normal_mode = chat.chat_mode == "normal";
     spawn_ai_turn(
         state,
         id,
@@ -1313,7 +1322,7 @@ async fn resume_generation(
         last_user_text,
         Vec::new(),
         req.skill_ids,
-        req.chat_mode == "normal",
+        normal_mode,
         Some(seed),
     );
 
