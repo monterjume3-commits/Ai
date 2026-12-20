@@ -50,7 +50,7 @@ pub struct ChatSummary {
     pub roblox_token: String,
     pub provider_id: String,
     pub model: String,
-    /// "roblox" (โหมดผู้ช่วย Roblox) หรือ "normal" (แชททั่วไป) — เลือกตอนสร้างแชท
+    /// "roblox" (โหมดผู้ช่วย Roblox), "normal" (แชททั่วไป) หรือ "terminal" (เทอร์มินัล) — เลือกตอนสร้างแชท
     #[serde(default = "default_chat_mode")]
     pub chat_mode: String,
     pub opencode_session_id: Option<String>,

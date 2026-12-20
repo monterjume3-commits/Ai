@@ -9,12 +9,13 @@ import {
   Search,
   Settings2,
   Sun,
+  Terminal,
   Trash2,
   X,
 } from 'lucide-react';
 import { cn } from '../framework/primitives';
 import { formatThaiShortDate } from '../lib/api';
-import type { ChatSummary } from '../types/app';
+import type { ChatMode, ChatSummary } from '../types/app';
 
 interface ChatSidebarProps {
   chats: ChatSummary[];
@@ -22,7 +23,7 @@ interface ChatSidebarProps {
   theme: 'dark' | 'light';
   width: number;
   onSelect: (id: string) => void;
-  onCreate: (mode: 'normal' | 'roblox') => void;
+  onCreate: (mode: ChatMode) => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onOpenSettings: (tab?: 'providers' | 'opencode' | 'roblox') => void;
@@ -67,7 +68,7 @@ export function ChatSidebar({
     };
   }, [newMenuOpen]);
 
-  const pickMode = (mode: 'normal' | 'roblox') => {
+  const pickMode = (mode: ChatMode) => {
     setNewMenuOpen(false);
     onCreate(mode);
   };
@@ -146,6 +147,18 @@ export function ChatSidebar({
                 <span className="min-w-0">
                   <span className="block text-[13px] font-semibold text-[var(--text)]">โหมด Roblox</span>
                   <span className="block text-[11px] text-[var(--muted)]">ผู้ช่วยสร้างเกม เชื่อม Roblox Studio/เกม</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => pickMode('terminal')}
+                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--panel-subtle)]"
+              >
+                <Terminal className="mt-0.5 size-4 shrink-0 text-[var(--muted)]" />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-semibold text-[var(--text)]">เทอร์มินัล</span>
+                  <span className="block text-[11px] text-[var(--muted)]">ให้ AI รันคำสั่ง อ่าน/เขียนไฟล์บนเครื่องคุณ</span>
                 </span>
               </button>
             </div>
@@ -235,18 +248,24 @@ export function ChatSidebar({
                         ทั่วไป
                       </span>
                     )}
+                    {chat.chat_mode === 'terminal' && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--line-strong)] px-1.5 py-px font-mono text-[10px] font-medium text-[var(--muted)]">
+                        <Terminal className="size-2.5" strokeWidth={2} />
+                        เทอร์มินัล
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 truncate text-[11px] text-[var(--muted)]">
-                    {shortModel} · {playerTag}
+                    {chat.chat_mode === 'terminal' ? shortModel : `${shortModel} · ${playerTag}`}
                   </div>
                   <div className="mt-1 flex items-center gap-1.5 text-[11px]">
                     <span
                       className={cn(
                         'font-medium',
-                        chat.connected ? 'text-[var(--ok)]' : 'text-[var(--faint)]'
+                        chat.connected || chat.chat_mode === 'terminal' ? 'text-[var(--ok)]' : 'text-[var(--faint)]'
                       )}
                     >
-                      {chat.connected ? 'เชื่อมต่อแล้ว' : 'รอเชื่อมต่อ'}
+                      {chat.chat_mode === 'terminal' ? 'พร้อมรันคำสั่ง' : chat.connected ? 'เชื่อมต่อแล้ว' : 'รอเชื่อมต่อ'}
                     </span>
                     <span className="text-[var(--faint)]">·</span>
                     <span className="tabular-nums text-[var(--faint)]">

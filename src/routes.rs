@@ -182,7 +182,7 @@ struct CreateChatBody {
     title: Option<String>,
     provider_id: Option<String>,
     model: Option<String>,
-    /// "normal" | "roblox" (ค่าเริ่มต้น roblox)
+    /// "normal" | "roblox" | "terminal" (ค่าเริ่มต้น roblox)
     #[serde(default)]
     chat_mode: Option<String>,
 }
@@ -1064,7 +1064,7 @@ async fn send_message(
         body.content.trim().to_string()
     };
 
-    let normal_mode = chat.chat_mode == "normal";
+    let normal_mode = matches!(chat.chat_mode.as_str(), "normal" | "terminal");
     spawn_ai_turn(
         state,
         id,
@@ -1230,7 +1230,7 @@ async fn resume_generation(
     // Case 1: App stopped before AI even created a draft row (last message is user's prompt)
     if req.message_id.is_none() && messages.last().map(|m| m.role.as_str()) == Some("user") {
         let last_user = messages.last().unwrap().clone();
-        let normal_mode = chat.chat_mode == "normal";
+        let normal_mode = matches!(chat.chat_mode.as_str(), "normal" | "terminal");
         spawn_ai_turn(
             state,
             id,
@@ -1311,7 +1311,7 @@ async fn resume_generation(
         prior_duration_ms,
     };
 
-    let normal_mode = chat.chat_mode == "normal";
+    let normal_mode = matches!(chat.chat_mode.as_str(), "normal" | "terminal");
     spawn_ai_turn(
         state,
         id,
@@ -1498,7 +1498,11 @@ fn spawn_ai_turn(
                 match bg_state.store.get_provider(&provider_id).ok().flatten() {
                     Some(prov) => {
                         let skills = bg_state.store.list_skills().unwrap_or_default();
-                        let mut sys = if normal_chat {
+                        let mut sys = if chat.chat_mode == "terminal" {
+                            let mut p = crate::terminal::system_prompt(&bg_state);
+                            p.push_str(&crate::terminal::skills_catalogue(&skills));
+                            p
+                        } else if normal_chat {
                             "You are a helpful general-purpose AI assistant. Respond in Thai unless the user writes in another language. Answer conversationally and accurately. Do not assume Roblox context, do not invoke Roblox tools, and do not claim to inspect a game unless explicitly asked and the relevant connection is available.".to_string()
                         } else if crate::ai::is_local_provider(&prov) {
                             // Small on-device model: short prompt, no skill catalogue.
@@ -2326,6 +2330,9 @@ async fn roblox_avatar(State(state): State<AppState>, Path(user_id): Path<i64>) 
 }
 
 fn format_tool_output_preview(val: &Value, max_chars: usize) -> String {
+    if let Some(text) = crate::terminal::preview_text(val, max_chars) {
+        return text;
+    }
     let raw = serde_json::to_string_pretty(val).unwrap_or_else(|_| val.to_string());
     if raw.chars().count() > max_chars {
         let cut: String = raw.chars().take(max_chars).collect();

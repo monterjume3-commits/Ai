@@ -344,7 +344,47 @@ export function AgentActivityTimeline({
                             </span>
                           </div>
                         )}
-                        {hasArgs && (
+                        {tc.name === 'run_command' && typeof tc.arguments?.command === 'string' && (
+                          <div className="overflow-hidden rounded-md border border-[var(--line)] bg-[#0b0c0f] font-mono text-[11px] leading-relaxed">
+                            <div className="flex items-center justify-between gap-2 border-b border-white/5 px-2.5 py-1 text-[10px] text-zinc-500">
+                              <span className="truncate">
+                                {String(tc.arguments?.cwd ?? '') || 'terminal'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(`${stepKey}_cmd`, String(tc.arguments?.command ?? ''))}
+                                className="inline-flex shrink-0 items-center gap-1 hover:text-zinc-300"
+                              >
+                                {copiedId === `${stepKey}_cmd` ? (
+                                  <>
+                                    <Check className="size-3 text-emerald-400" />
+                                    <span className="text-emerald-400">Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="size-3" />
+                                    <span>คัดลอกคำสั่ง</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <pre className="max-h-24 overflow-auto px-2.5 py-1.5 whitespace-pre-wrap break-all text-sky-300">
+                              <span className="select-none text-emerald-400">$ </span>
+                              {String(tc.arguments?.command ?? '')}
+                            </pre>
+                            {tc.output_preview && (
+                              <pre
+                                className={cn(
+                                  'max-h-64 overflow-auto border-t border-white/5 px-2.5 py-1.5 whitespace-pre-wrap break-all',
+                                  isOk ? 'text-zinc-200' : 'text-rose-300'
+                                )}
+                              >
+                                {tc.output_preview}
+                              </pre>
+                            )}
+                          </div>
+                        )}
+                        {tc.name !== 'run_command' && hasArgs && (
                           <div>
                             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--faint)]">
                               Arguments
@@ -354,7 +394,7 @@ export function AgentActivityTimeline({
                             </pre>
                           </div>
                         )}
-                        {tc.output_preview && (
+                        {tc.name !== 'run_command' && tc.output_preview && (
                           <div>
                             <div className="mb-1 flex items-center justify-between">
                               <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--faint)]">

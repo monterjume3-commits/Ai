@@ -22,6 +22,8 @@ export interface AttachmentItem {
   data_url?: string;
 }
 
+export type ChatMode = 'roblox' | 'normal' | 'terminal';
+
 export interface ChatSummary {
   id: string;
   title: string;
@@ -29,8 +31,8 @@ export interface ChatSummary {
   roblox_token: string;
   provider_id: string;
   model: string;
-  /** 'roblox' = โหมดผู้ช่วย Roblox, 'normal' = แชททั่วไป (เลือกตอนสร้างแชท) */
-  chat_mode?: 'roblox' | 'normal';
+  /** 'roblox' = โหมดผู้ช่วย Roblox, 'normal' = แชททั่วไป, 'terminal' = เทอร์มินัล (เลือกตอนสร้างแชท) */
+  chat_mode?: ChatMode;
   opencode_session_id?: string | null;
   connected: boolean;
   player?: RobloxPlayerInfo | null;

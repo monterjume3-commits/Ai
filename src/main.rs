@@ -2,6 +2,7 @@
 
 mod ai;
 mod assets;
+mod default_skills;
 mod localai;
 mod mapindex;
 mod memory;
@@ -10,8 +11,10 @@ mod opencode;
 mod roblox_api;
 mod roblox_bridge;
 mod routes;
+mod skill_scripts;
 mod state;
 mod store;
+mod terminal;
 mod tools;
 
 use anyhow::{Context, Result};

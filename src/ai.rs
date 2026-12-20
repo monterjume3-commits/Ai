@@ -1,8 +1,7 @@
 use crate::models::{AttachmentItem, ChatSummary, MessageRecord, ProviderConfig, SkillRecord};
 use crate::state::AppState;
 use crate::tools::{
-    describe_tool_action, execute_tool, parse_plan_steps, tool_definitions_anthropic,
-    tool_definitions_lite_openai, tool_definitions_openai, PlanStep, ToolCallRequest,
+    describe_tool_action, execute_tool, parse_plan_steps, PlanStep, ToolCallRequest,
     ToolExecutionRecord,
 };
 use anyhow::{anyhow, Context, Result};
@@ -1276,11 +1275,8 @@ where
     let user_is_thai = has_thai(last_user_text);
 
     let local = is_local_provider(prov);
-    let tools = if local {
-        tool_definitions_lite_openai()
-    } else {
-        tool_definitions_openai()
-    };
+    let chat_mode = state.store.get_chat_mode(chat_id).unwrap_or_default();
+    let tools = crate::tools::tools_for_chat_openai(&chat_mode, local);
     // Small local models: keep the request inside the llama-server context window.
     // ~2.5 chars per token is a conservative guess for mixed Thai/English/JSON.
     let local_budget_chars: Option<usize> = if local {
@@ -2179,7 +2175,8 @@ where
         .unwrap_or("");
     let user_is_thai = has_thai(last_user_text);
 
-    let tools = tool_definitions_anthropic();
+    let chat_mode = state.store.get_chat_mode(chat_id).unwrap_or_default();
+    let tools = crate::tools::tools_for_chat_anthropic(&chat_mode);
     let mut tools_enabled = true;
     let mut all_text = String::new();
     let mut last_usage: Option<Value> = None;
@@ -2424,7 +2421,8 @@ where
         .unwrap_or("");
     let user_is_thai = has_thai(last_user_text);
 
-    let tools = tool_definitions_openai();
+    let chat_mode = state.store.get_chat_mode(chat_id).unwrap_or_default();
+    let tools = crate::tools::tools_for_chat_openai(&chat_mode, false);
     let mut tools_enabled = true;
     let mut prefer_stream = true;
     let mut all_text = String::new();
@@ -2763,8 +2761,44 @@ mod local_budget_tests {
 
     #[test]
     fn lite_tools_are_a_small_subset() {
-        let lite = tool_definitions_lite_openai();
+        let lite = crate::tools::tool_definitions_lite_openai();
         assert_eq!(lite.len(), crate::tools::LITE_TOOL_NAMES.len());
-        assert!(lite.len() < tool_definitions_openai().len());
+        assert!(lite.len() < crate::tools::tool_definitions_openai().len());
+    }
+
+    #[test]
+    fn terminal_tools_are_only_visible_in_terminal_chats() {
+        let names = |mode: &str, local: bool| -> Vec<String> {
+            crate::tools::tools_for_chat_openai(mode, local)
+                .iter()
+                .map(|t| t["function"]["name"].as_str().unwrap_or("").to_string())
+                .collect()
+        };
+
+        let term = names("terminal", false);
+        assert!(term.iter().any(|n| n == "run_command"));
+        assert!(term.iter().any(|n| n == "web_search"));
+        assert!(term.iter().any(|n| n == "use_skill"));
+        assert!(term.iter().any(|n| n == "list_skills"));
+        assert!(!term.iter().any(|n| n == "get_session_info"));
+
+        for mode in ["roblox", "normal", ""] {
+            for local in [false, true] {
+                let n = names(mode, local);
+                assert!(!n.iter().any(|x| x == "run_command" || x == "write_file"), "{mode}/{local}");
+                assert!(n.iter().any(|x| x == "get_session_info"), "{mode}/{local}");
+            }
+        }
+
+        let term_local = names("terminal", true);
+        assert!(term_local.iter().any(|n| n == "run_command"));
+        assert!(!term_local.iter().any(|n| n == "write_file"));
+
+        assert!(!crate::tools::tools_for_chat_anthropic("roblox")
+            .iter()
+            .any(|t| t["name"] == "run_command"));
+        assert!(crate::tools::tools_for_chat_anthropic("terminal")
+            .iter()
+            .any(|t| t["name"] == "run_command"));
     }
 }

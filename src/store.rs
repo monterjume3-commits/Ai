@@ -476,6 +476,44 @@ Interview the user relentlessly until you reach a shared understanding. Map this
             )?;
         }
 
+        // v4: on-demand skills adapted from SyphoDev's roblox-ai-skills (see default_skills.rs).
+        // Never overwrites an existing skill with the same id, so user edits survive.
+        let already_seeded_v5: bool = {
+            let conn = self.conn.lock().expect("db lock");
+            conn.query_row(
+                "SELECT value_json FROM settings WHERE key = 'default_skills_seeded_v5'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .is_some()
+        };
+        if !already_seeded_v5 {
+            let now = Utc::now().to_rfc3339();
+            for d in crate::default_skills::DEFAULTS {
+                if self.get_skill(d.id)?.is_some() {
+                    continue;
+                }
+                self.upsert_skill(&SkillRecord {
+                    id: d.id.into(),
+                    name: d.name.into(),
+                    description: d.description.into(),
+                    content: d.content.into(),
+                    enabled: true,
+                    always_active: false,
+                    linked_skill_ids: Vec::new(),
+                    created_at: now.clone(),
+                    updated_at: now.clone(),
+                })?;
+            }
+            let conn = self.conn.lock().expect("db lock");
+            conn.execute(
+                "INSERT INTO settings (key, value_json) VALUES ('default_skills_seeded_v5', 'true')
+                 ON CONFLICT(key) DO UPDATE SET value_json = 'true'",
+                [],
+            )?;
+        }
+
         // Auto-link roblox-gui-ux -> instance-source-ui-spec.md if both exist in DB
         let already_autolinked_v1: bool = {
             let conn = self.conn.lock().expect("db lock");
@@ -604,7 +642,18 @@ Interview the user relentlessly until you reach a shared understanding. Map this
         self.create_chat_with_mode(title, provider_id, model, None)
     }
 
-    /// chat_mode: "normal" = แชททั่วไป, อย่างอื่น/None = โหมด Roblox
+    /// อ่านเฉพาะ chat_mode ของแชท (เบากว่า get_chat ซึ่งโหลด snapshot ทั้งก้อน)
+    pub fn get_chat_mode(&self, id: &str) -> Option<String> {
+        let conn = self.conn.lock().expect("db lock");
+        conn.query_row(
+            "SELECT chat_mode FROM chats WHERE id = ?1",
+            params![id],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    }
+
+    /// chat_mode: "normal" = แชททั่วไป, "terminal" = โหมดเทอร์มินัล, อย่างอื่น/None = โหมด Roblox
     pub fn create_chat_with_mode(
         &self,
         title: Option<&str>,
@@ -612,10 +661,10 @@ Interview the user relentlessly until you reach a shared understanding. Map this
         model: Option<&str>,
         chat_mode: Option<&str>,
     ) -> Result<ChatSummary> {
-        let mode = if chat_mode.map(str::trim) == Some("normal") {
-            "normal"
-        } else {
-            "roblox"
+        let mode = match chat_mode.map(str::trim) {
+            Some("normal") => "normal",
+            Some("terminal") => "terminal",
+            _ => "roblox",
         };
         let now = Utc::now().to_rfc3339();
         let id = format!("chat_{}", uuid::Uuid::new_v4().simple());
@@ -624,7 +673,11 @@ Interview the user relentlessly until you reach a shared understanding. Map this
         let title_str = title
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or(if mode == "normal" { "New Chat" } else { "Roblox Chat" });
+            .unwrap_or(match mode {
+                "normal" => "New Chat",
+                "terminal" => "Terminal Chat",
+                _ => "Roblox Chat",
+            });
         let prov = provider_id.unwrap_or("opencode");
         let mdl = model.unwrap_or("");
 

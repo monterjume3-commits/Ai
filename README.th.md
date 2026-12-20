@@ -49,6 +49,21 @@
 
 > หาก Windows SmartScreen แจ้งเตือนเพราะไฟล์ยังไม่ได้เซ็น Certificate: กด *More info → Run anyway* หรือบิลด์เองจากซอร์สโค้ดด้านล่าง
 
+## โหมดแชท (เลือกตอนกดปุ่ม "ใหม่")
+
+| โหมด | ใช้ทำอะไร |
+| --- | --- |
+| **แชททั่วไป** | คุยกับ AI ทั่วไป ไม่ต้องเชื่อม Roblox |
+| **โหมด Roblox** | ผู้ช่วยสร้างเกม เชื่อม Roblox Studio/เกม พร้อม DEX Explorer และเครื่องมือตรวจเกมสด |
+| **เทอร์มินัล** | ให้ AI รันคำสั่งเชลล์ (PowerShell บน Windows, `sh` บนระบบอื่น) อ่าน/เขียนไฟล์ และดูโฟลเดอร์บนเครื่องคุณ พร้อมแสดงคำสั่งและผลลัพธ์แบบเทอร์มินัลในแชท |
+
+ข้อควรรู้เกี่ยวกับโหมดเทอร์มินัล:
+
+- โฟลเดอร์ทำงานใช้ค่า **Workspace** ที่ตั้งไว้ในตั้งค่า → OpenCode ถ้ายังไม่ได้ตั้งจะใช้โฟลเดอร์ Home ของผู้ใช้
+- คำสั่งรันแบบไม่โต้ตอบ (ปิด stdin) หมดเวลาเริ่มต้น 60 วินาที (สูงสุด 300) และตัดเอาต์พุตที่ยาวเกินก่อนส่งให้โมเดล
+- **คำสั่งจะรันทันทีโดยไม่มีหน้าต่างยืนยัน** ด้วยสิทธิ์ของผู้ใช้ที่เปิดแอป ควรใช้กับโมเดลที่ไว้ใจและโฟลเดอร์ที่ไม่มีข้อมูลสำคัญ
+- เครื่องมือเทอร์มินัลถูกจำกัดให้ใช้ได้เฉพาะแชทโหมดเทอร์มินัล แชททั่วไปและแชท Roblox มองไม่เห็นและรันไม่ได้
+
 ## ฟีเจอร์เด่น
 
 ### เครื่องมือ AI Agent ในตัว 15 ตัว (ตรวจสดไร้ Error)
@@ -136,6 +151,30 @@ cargo test
 ```
 
 ครอบคลุม 10 ชุดเทสต์อัตโนมัติ: Roblox bridge ครบวงจร, อัปโหลดรูป 2.6 MB, tool calling + UTF-8 streaming, SSE fallback, auto-retry upstream error, กรอง `<think>` / scratchpad, `/compact`, `/skill`, ระบบเชื่อมสกิลกันลูป และ auto-migrate ฐานข้อมูลเก่า
+
+## สกิลสำเร็จรูปสำหรับเอเจนต์ (22 ตัว)
+
+แอปจะเพิ่มสกิลแบบ on-demand ให้อัตโนมัติครั้งเดียวตอนเปิดแอป (ไม่ทับสกิลที่คุณแก้เอง) เอเจนต์จะเรียกด้วย `use_skill` เมื่องานตรงกับสกิลนั้น หรือพิมพ์ `/ชื่อสกิล` นำหน้าข้อความ
+
+| กลุ่ม | สกิล |
+|---|---|
+| เขียนโค้ด | `roblox-code-craft`, `roblox-datastores`, `roblox-purchases`, `roblox-performance`, `roblox-npc-ai` |
+| ความรู้สึกการเล่น / งานสร้าง | `roblox-game-feel`, `roblox-map-design`, `roblox-cutscene-direction`, `roblox-animation-runtime`, `roblox-sfx` |
+| วางแผน / วัดผลเกม | `game-feasibility`, `roblox-market-research`, `roblox-liveops-health` |
+| ทำเกมครบวงจร / ตั้งค่า | `create-roblox-game`, `roblox-build-orchestrator`, `roblox-game-ideas`, `roblox-skills-setup` |
+| สร้างอาร์ตและเอฟเฟกต์ (ใช้สคริปต์ผ่านเทอร์มินัล) | `roblox-3d-model`, `roblox-ui`, `roblox-vfx`, `roblox-texture-gen` (ต้องมี Studio MCP) |
+| หน่วยความจำข้ามเซสชัน | `obsidian-brain` |
+
+### เชื่อมสกิลกับโหมดเทอร์มินัล
+
+- โหมดเทอร์มินัลเรียก `use_skill` / `list_skills` ได้แล้ว และ system prompt จะแนบรายการสกิลแบบ on-demand ให้
+- สคริปต์ต้นฉบับของ roblox-ai-skills (Python / Luau / เทมเพลต ประมาณ 500 ไฟล์) ถูกฝังในแอปและแตกไปที่ `<โฟลเดอร์ข้อมูลแอป>/skill-scripts/` ตอนเปิดแชทเทอร์มินัลครั้งแรก (แตกซ้ำเฉพาะเมื่อบันเดิลเปลี่ยน ไฟล์ `LOCAL.md` ที่คุณสร้างเองไม่ถูกทับ)
+- ทุกคำสั่งที่ `run_command` รันจะมีตัวแปร `RYZEX_SKILLS_DIR` (ชี้ไปที่โฟลเดอร์ข้างต้น) พร้อม `PYTHONUTF8=1` เช่น `python "$RYZEX_SKILLS_DIR/roblox-code/scripts/check.py" --help` (PowerShell: `$env:RYZEX_SKILLS_DIR`)
+- สกิลฉบับเต็มของต้นฉบับอ่านได้ด้วย `read_file` ที่ `$RYZEX_SKILLS_DIR/<สกิล>/SKILL.md`
+- ต้องติดตั้ง Python 3 เอง สคริปต์บางตัวต้องใช้ Blender, Rojo, Roblox Studio MCP หรือคีย์ API (ตั้งเป็นตัวแปรสภาพแวดล้อมเอง อย่าวางคีย์ในแชท) และ Kaggle ถูกปิดใช้ในทุกสกิล
+- โหมดเทอร์มินัลไม่มีเครื่องมือเชื่อม Studio (`run_luau_probe` ฯลฯ) ขั้นตอนที่ต้องแตะ Studio จะบอกให้ผู้ใช้ทำเอง
+
+ปรับมาจาก [roblox-ai-skills](https://github.com/SyphoDev-yt/roblox-ai-skills) ของ SyphoDev ([YouTube](https://www.youtube.com/@SyphoDev)) ภายใต้สัญญาอนุญาตฟรีของเขา (ห้ามขาย / ใส่ในแพ็กเสียเงิน, ถ้าแจกต่อต้องลิงก์กลับช่อง) — รายละเอียดใน [skills/NOTICE.md](skills/NOTICE.md) ไฟล์ต้นฉบับของแต่ละสกิลอยู่ที่ `skills/default/`
 
 ## สัญญาอนุญาต
 

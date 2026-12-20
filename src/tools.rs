@@ -198,11 +198,33 @@ pub fn describe_tool_action(name: &str, args: &Value) -> (String, String) {
             let u = args["url"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("page");
             (format!("Fetching {u}"), format!("Fetched {u}"))
         }
+        "run_command" => {
+            let c = args["command"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("command");
+            let first = c.lines().next().unwrap_or(c);
+            let short: String = if first.chars().count() > 70 {
+                format!("{}…", first.chars().take(70).collect::<String>())
+            } else {
+                first.to_string()
+            };
+            (format!("Running: {short}"), format!("Ran: {short}"))
+        }
+        "read_file" => {
+            let p = args["path"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("file");
+            (format!("Reading {p}"), format!("Read {p}"))
+        }
+        "write_file" => {
+            let p = args["path"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("file");
+            (format!("Writing {p}"), format!("Wrote {p}"))
+        }
+        "list_dir" => {
+            let p = args["path"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("workspace");
+            (format!("Listing {p}"), format!("Listed {p}"))
+        }
         other => (format!("Running {other}"), format!("Ran {other}")),
     }
 }
 
-pub fn tool_definitions_openai() -> Vec<Value> {
+fn base_tool_definitions_openai() -> Vec<Value> {
     vec![
         json!({
             "type": "function",
@@ -637,6 +659,72 @@ pub fn tool_definitions_openai() -> Vec<Value> {
     ]
 }
 
+/// ทุกเครื่องมือ (Roblox + ทั่วไป + เทอร์มินัล) ในรูปแบบ OpenAI.
+/// การเลือกว่าแชทไหนเห็นเครื่องมือใดทำใน `filter_tools_for_mode`.
+pub fn tool_definitions_openai() -> Vec<Value> {
+    let mut all = base_tool_definitions_openai();
+    all.extend(crate::terminal::tool_definitions());
+    all
+}
+
+/// เครื่องมือที่ไม่ผูกกับ Roblox และใช้ได้ในแชทโหมดเทอร์มินัลด้วย
+const TERMINAL_MODE_GENERAL_TOOLS: &[&str] = &[
+    "list_skills",
+    "use_skill",
+    "update_plan",
+    "remember",
+    "recall",
+    "forget",
+    "web_search",
+    "web_fetch",
+];
+
+fn tool_def_name(t: &Value) -> &str {
+    t["function"]["name"]
+        .as_str()
+        .or_else(|| t["name"].as_str())
+        .unwrap_or("")
+}
+
+/// กรองเครื่องมือตามโหมดแชท (รองรับทั้งรูปแบบ OpenAI และ Anthropic)
+/// - terminal: เครื่องมือเทอร์มินัล + เครื่องมือทั่วไป (ไม่มีเครื่องมือ Roblox)
+/// - อื่นๆ: ไม่ให้เห็นเครื่องมือเทอร์มินัลเด็ดขาด
+pub fn filter_tools_for_mode(tools: Vec<Value>, chat_mode: &str) -> Vec<Value> {
+    tools
+        .into_iter()
+        .filter(|t| {
+            let name = tool_def_name(t);
+            let is_terminal_tool = crate::terminal::TERMINAL_TOOL_NAMES.contains(&name);
+            if chat_mode == "terminal" {
+                is_terminal_tool || TERMINAL_MODE_GENERAL_TOOLS.contains(&name)
+            } else {
+                !is_terminal_tool
+            }
+        })
+        .collect()
+}
+
+/// ชุดเครื่องมือ (รูปแบบ OpenAI) สำหรับแชทหนึ่งๆ; `local` = โมเดลโลคัลขนาดเล็ก
+pub fn tools_for_chat_openai(chat_mode: &str, local: bool) -> Vec<Value> {
+    if local {
+        if chat_mode == "terminal" {
+            return crate::terminal::tool_definitions()
+                .into_iter()
+                .filter(|t| {
+                    crate::terminal::TERMINAL_LITE_TOOL_NAMES.contains(&tool_def_name(t))
+                })
+                .collect();
+        }
+        return tool_definitions_lite_openai();
+    }
+    filter_tools_for_mode(tool_definitions_openai(), chat_mode)
+}
+
+/// ชุดเครื่องมือ (รูปแบบ Anthropic) สำหรับแชทหนึ่งๆ
+pub fn tools_for_chat_anthropic(chat_mode: &str) -> Vec<Value> {
+    filter_tools_for_mode(tool_definitions_anthropic(), chat_mode)
+}
+
 /// Tools sent to small on-device models. Models around 0.5B-1.5B call tools
 /// unreliably when given ~20 of them, so only the read-only essentials are kept.
 pub const LITE_TOOL_NAMES: &[&str] = &[
@@ -715,6 +803,20 @@ pub async fn execute_tool(
         "lookup_roblox_api" => crate::roblox_api::lookup(args),
         "web_search" => tool_web_search(args, cancel).await,
         "web_fetch" => tool_web_fetch(args, cancel).await,
+        // เครื่องมือเทอร์มินัล: ปฏิเสธทันทีถ้าแชทนี้ไม่ใช่โหมดเทอร์มินัล (กันโมเดล/ข้อความในเว็บสั่งรันคำสั่งจากแชทอื่น)
+        "run_command" | "read_file" | "write_file" | "list_dir"
+            if state.store.get_chat_mode(chat_id).as_deref() != Some("terminal") =>
+        {
+            (
+                false,
+                "เครื่องมือนี้ใช้ได้เฉพาะแชทโหมดเทอร์มินัล".into(),
+                json!({ "ok": false, "error": "terminal_mode_required" }),
+            )
+        }
+        "run_command" => crate::terminal::run_command(state, args, cancel).await,
+        "read_file" => crate::terminal::read_file(state, args),
+        "write_file" => crate::terminal::write_file(state, args),
+        "list_dir" => crate::terminal::list_dir(state, args),
         other => (
             false,
             format!("ไม่รู้จัก tool '{other}'"),

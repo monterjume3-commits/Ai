@@ -37,6 +37,7 @@ import type {
   PlanStep,
   ProviderConfig,
   RobloxCommand,
+  ChatMode,
   SkillRecord,
   SnapshotData,
   ToolCallActivity,
@@ -69,6 +70,20 @@ const QUICK_CHIPS: { label: string; prompt: string }[] = [
   { label: '📁 Workspace', prompt: QUICK_PROMPTS[1] },
   { label: '🎨 สร้าง UI', prompt: QUICK_PROMPTS[2] },
   { label: '📜 ตรวจ Lua', prompt: QUICK_PROMPTS[3] },
+];
+
+const TERMINAL_QUICK_PROMPTS = [
+  'ดูว่าโฟลเดอร์ทำงานตอนนี้มีอะไรบ้าง แล้วสรุปให้หน่อย',
+  'ตรวจสอบเวอร์ชัน git, node, python ที่ติดตั้งในเครื่อง',
+  'ดู git status และสรุปว่ามีอะไรเปลี่ยนแปลง',
+  'หาไฟล์ที่ใหญ่ที่สุด 10 อันดับในโฟลเดอร์นี้',
+];
+
+const TERMINAL_QUICK_CHIPS: { label: string; prompt: string }[] = [
+  { label: '📁 ดูโฟลเดอร์', prompt: TERMINAL_QUICK_PROMPTS[0] },
+  { label: '🧰 เช็กเวอร์ชัน', prompt: TERMINAL_QUICK_PROMPTS[1] },
+  { label: '🌿 Git status', prompt: TERMINAL_QUICK_PROMPTS[2] },
+  { label: '📦 ไฟล์ใหญ่สุด', prompt: TERMINAL_QUICK_PROMPTS[3] },
 ];
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -237,7 +252,7 @@ export function App() {
             provider_id: providerId,
             model,
             skill_ids: pinnedSkillIdsRef.current,
-            chat_mode: chatObj?.chat_mode === 'normal' ? 'normal' : 'roblox',
+            chat_mode: chatObj?.chat_mode || 'roblox',
           }),
         });
         // Synchronous slash commands (e.g. queued /compact) finish immediately without an AI stream
@@ -625,7 +640,7 @@ export function App() {
     loadChatDetail(id);
   };
 
-  const handleCreateChat = async (mode: 'normal' | 'roblox' = 'roblox') => {
+  const handleCreateChat = async (mode: ChatMode = 'roblox') => {
     const cur = detailRef.current?.chat || chats.find((c) => c.id === activeChatId);
     const enabledProv = providers.find((p) => p.enabled !== false);
     const defaultProv =
@@ -641,7 +656,7 @@ export function App() {
       const res = await apiFetch<{ chat: ChatSummary }>('/api/chats', {
         method: 'POST',
         body: JSON.stringify({
-          title: mode === 'normal' ? 'แชทใหม่' : 'Roblox Chat',
+          title: mode === 'normal' ? 'แชทใหม่' : mode === 'terminal' ? 'เทอร์มินัลใหม่' : 'Roblox Chat',
           provider_id: defaultProv,
           model: defaultModel,
           chat_mode: mode,
@@ -1022,7 +1037,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
           provider_id: providerId,
           model,
           skill_ids: pinnedSkillIdsRef.current,
-          chat_mode: chatObj?.chat_mode === 'normal' ? 'normal' : 'roblox',
+          chat_mode: chatObj?.chat_mode || 'roblox',
           ...(messageId ? { message_id: messageId } : {}),
         }),
       });
@@ -1096,6 +1111,9 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
   };
 
   const activeChat = detail?.chat || chats.find((c) => c.id === activeChatId) || null;
+  const isTerminalChat = activeChat?.chat_mode === 'terminal';
+  // แชทเทอร์มินัลไม่มีแผง DEX: ถ้ามือถือค้างอยู่แท็บ DEX ให้กลับมาที่แชท
+  const effectiveMobilePane = isTerminalChat && mobilePane === 'dex' ? 'chat' : mobilePane;
 
   const activeQueue = activeChatId ? queueByChat[activeChatId] || [] : [];
   const activeCompacting = activeChatId ? Boolean(compactingByChat[activeChatId]) : false;
@@ -1209,7 +1227,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
       </div>
 
       {/* CENTER + RIGHT SHELL */}
-      <div className="ryzex-shell flex min-w-0 flex-1 flex-col overflow-hidden" data-mpane={mobilePane}>
+      <div className="ryzex-shell flex min-w-0 flex-1 flex-col overflow-hidden" data-mpane={effectiveMobilePane}>
         {/* TOP HEADER BAR (exact 1:1 from screenshot) */}
         <header className="ryzex-header flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--side-solid)] px-4">
           <div className="ryzex-header-title min-w-0">
@@ -1257,6 +1275,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
               />
             )}
 
+            {!isTerminalChat && (
             <button
               type="button"
               onClick={() => openSettings('roblox')}
@@ -1271,6 +1290,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
               />
               <span>:{serverPort}</span>
             </button>
+            )}
           </div>
         </header>
 
@@ -1289,12 +1309,13 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                   </div>
                   <h2 className="text-lg font-semibold text-[var(--text)]">เริ่มสั่งงาน AI</h2>
                   <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--muted)]">
-                    แตะชิป :พอร์ตด้านบน (ตั้งค่า → Roblox) เพื่อคัดลอกสคริปต์ไปรันใน Roblox แล้วรอสักครู่ ระบบจะสแกนโครงสร้างเกมให้อัตโนมัติ
-                    จากนั้นลองสั่งงานด้านล่าง (รองรับทั้ง OpenCode และผู้ให้บริการ AI ที่เพิ่มเอง)
+                    {isTerminalChat
+                      ? 'แชทนี้ให้ AI รันคำสั่งเทอร์มินัล อ่าน/เขียนไฟล์ในเครื่องคุณได้โดยตรง (ไม่มีหน้าต่างยืนยันก่อนรัน) ลองสั่งงานด้านล่าง เช่น ให้ตรวจโปรเจกต์ ติดตั้งแพ็กเกจ หรือแก้ไฟล์'
+                      : 'แตะชิป :พอร์ตด้านบน (ตั้งค่า → Roblox) เพื่อคัดลอกสคริปต์ไปรันใน Roblox แล้วรอสักครู่ ระบบจะสแกนโครงสร้างเกมให้อัตโนมัติ จากนั้นลองสั่งงานด้านล่าง (รองรับทั้ง OpenCode และผู้ให้บริการ AI ที่เพิ่มเอง)'}
                   </p>
 
                   <div className="mt-5 grid w-full grid-cols-1 gap-2 sm:grid-cols-2 max-md:hidden">
-                    {QUICK_PROMPTS.map((prompt) => (
+                    {(isTerminalChat ? TERMINAL_QUICK_PROMPTS : QUICK_PROMPTS).map((prompt) => (
                       <button
                         key={prompt}
                         type="button"
@@ -1781,7 +1802,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
               )}
 
               <div className="no-scrollbar -mx-1 mb-2 flex gap-2 overflow-x-auto px-1 md:hidden">
-                {QUICK_CHIPS.map((chip) => (
+                {(isTerminalChat ? TERMINAL_QUICK_CHIPS : QUICK_CHIPS).map((chip) => (
                   <button
                     key={chip.label}
                     type="button"
@@ -2008,7 +2029,9 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                     })}
                   </div>
                   <span className="truncate max-md:hidden">
-                    แนบ .lua หรือแปะรูป (Ctrl+V) ได้สูงสุด 5 ไฟล์ — AI เห็น Runtime Snapshot ของแชทนี้
+                    {isTerminalChat
+                      ? 'แนบไฟล์โค้ดหรือแปะรูป (Ctrl+V) ได้สูงสุด 5 ไฟล์ — AI รันคำสั่งในเครื่องคุณโดยไม่ถามก่อน'
+                      : 'แนบ .lua หรือแปะรูป (Ctrl+V) ได้สูงสุด 5 ไฟล์ — AI เห็น Runtime Snapshot ของแชทนี้'}
                   </span>
                 </div>
               </div>
@@ -2016,16 +2039,18 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
             </div>
           </main>
 
-          <div className="ryzex-desktop-only">
-            <ResizeHandle
-              side="right"
-              label="Resize DEX Explorer"
-              onResize={(dx) => setRightWidth((w) => Math.max(260, Math.min(520, w + dx)))}
-            />
-          </div>
+          {!isTerminalChat && (
+            <div className="ryzex-desktop-only">
+              <ResizeHandle
+                side="right"
+                label="Resize DEX Explorer"
+                onResize={(dx) => setRightWidth((w) => Math.max(260, Math.min(520, w + dx)))}
+              />
+            </div>
+          )}
 
           {/* RIGHT COLUMN: DEX Explorer */}
-          {activeChat && (
+          {activeChat && !isTerminalChat && (
             <div className="ryzex-dex">
               <DexExplorerPanel
                 chat={activeChat}
@@ -2078,18 +2103,18 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
           ['chats', 'แชท', MessageSquare],
           ['chat', 'AI', Bot],
           ['dex', 'DEX', Network],
-        ] as const).map(([id, label, Icon]) => (
+        ] as const).filter(([id]) => !(isTerminalChat && id === 'dex')).map(([id, label, Icon]) => (
           <button
             key={id}
             type="button"
             onClick={() => setMobilePane(id)}
-            aria-current={mobilePane === id ? 'page' : undefined}
+            aria-current={effectiveMobilePane === id ? 'page' : undefined}
             className={cn(
               'relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
-              mobilePane === id ? 'text-[var(--text)]' : 'text-[var(--faint)]'
+              effectiveMobilePane === id ? 'text-[var(--text)]' : 'text-[var(--faint)]'
             )}
           >
-            {mobilePane === id && (
+            {effectiveMobilePane === id && (
               <span className="absolute inset-x-8 top-0 h-0.5 rounded-full bg-[var(--accent)]" />
             )}
             <Icon className="size-5" strokeWidth={1.75} />

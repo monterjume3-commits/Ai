@@ -402,7 +402,9 @@ where
         args.push(f.to_string_lossy().to_string());
     }
 
-    let final_prompt = if normal_chat {
+    let final_prompt = if chat.chat_mode == "terminal" {
+        format!("You are a terminal assistant working in the user's workspace. Respond in Thai unless the user writes in another language. Run commands to actually do the task, read the output before the next step, and ask the user to confirm before any destructive or hard-to-undo action. Do not assume Roblox context.\n\n{}", user_prompt)
+    } else if normal_chat {
         format!("You are a helpful general-purpose AI assistant. Respond in Thai unless the user writes in another language. Do not assume Roblox context.\n\n{}", user_prompt)
     } else {
         format!(

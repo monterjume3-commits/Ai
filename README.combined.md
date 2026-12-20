@@ -37,3 +37,10 @@ cd web && npm run check
 ## ข้อควรรู้
 - USI ใช้ได้กับเกมของตัวเองหรือเกมที่ได้รับอนุญาตเท่านั้น และการใช้ executor อาจผิดกฎของ Roblox
 - เครดิต USI: phoriah, RealSlimShady2000, centerepic, lua.expert
+
+### 3) Skills + terminal (this build)
+- 9 more skills condensed from roblox-ai-skills (`skills/default/`), 22 in total, seeded once under `default_skills_seeded_v5`
+- `skill-scripts/` bundles the original scripts; `src/skill_scripts.rs` extracts them and `src/terminal.rs` exports `RYZEX_SKILLS_DIR` to every `run_command`
+- Terminal chats now expose `use_skill` / `list_skills` and get the on-demand skill catalogue in the system prompt
+
+Not compiled here (no Rust toolchain in the sandbox): run `cargo test` and `cargo build --release` before shipping.
