@@ -26,7 +26,9 @@ set_cfg() { # set_cfg KEY VALUE(with quotes if string)
 set_cfg CROSS_COMPILER_PREFIX '""'
 set_cfg SYSROOT '""'
 set_cfg EXTRA_CFLAGS '"-DANDROID -D__ANDROID__ -DSK_RELEASE -fno-short-enums -Wno-error -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -Wno-int-conversion"'
-set_cfg EXTRA_LDFLAGS '"-static"'
+# bionic รุ่นใหม่มี adjtimex/getsid/sethostname/strchrnul อยู่แล้ว แต่ busybox มีของตัวเอง (libbb/missing_syscalls.c)
+# ปล่อยให้ตัวลิงก์ใช้ตัวแรกที่เจอ แทนที่จะฟ้อง duplicate symbol
+set_cfg EXTRA_LDFLAGS '"-static -Wl,--allow-multiple-definition"'
 set_cfg STATIC y
 # defconfig ของ upstream ปิดเชลล์ (ash) และ date/df/kill ไว้ — เปิดกลับมา ไม่งั้น `busybox sh -c` ใช้ไม่ได้
 for k in ASH ASH_ALIAS ASH_GETOPTS ASH_ECHO ASH_PRINTF ASH_TEST ASH_CMDCMD ASH_BASH_COMPAT \
