@@ -724,11 +724,32 @@ pub fn list_dir(state: &AppState, args: &Value) -> (bool, String, Value) {
 }
 
 /// ข้อความ preview แบบเทอร์มินัลสำหรับแสดงในหน้าเว็บ (ไม่ใช่ JSON ดิบ)
+/// สรุปผลในตัว (ไม่ใช้ AI) ของผลลัพธ์ run_command: (markdown, ข้อความล้วน)
+pub fn digest(val: &Value) -> Option<(String, String)> {
+    if val["kind"].as_str() != Some("terminal") {
+        return None;
+    }
+    let command = val["command"].as_str().unwrap_or("");
+    let code = val["exit_code"].as_i64();
+    let timed_out = val["timed_out"].as_bool().unwrap_or(false);
+    let stdout = val["stdout"].as_str().unwrap_or("");
+    let stderr = val["stderr"].as_str().unwrap_or("");
+    let ms = val["duration_ms"].as_u64();
+    Some((
+        crate::terminal_summary::summarize(command, code, timed_out, stdout, stderr, ms),
+        crate::terminal_summary::summarize_plain(command, code, timed_out, stdout, stderr, ms),
+    ))
+}
+
 pub fn preview_text(val: &Value, max_chars: usize) -> Option<String> {
     if val["kind"].as_str() != Some("terminal") {
         return None;
     }
     let mut out = String::new();
+    if let Some((_, plain)) = digest(val) {
+        out.push_str(&plain);
+        out.push_str("\n\n── เอาต์พุตดิบ ──\n");
+    }
     if let Some(s) = val["stdout"].as_str().filter(|s| !s.is_empty()) {
         out.push_str(s.trim_end());
         out.push('\n');

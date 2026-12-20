@@ -771,6 +771,11 @@ fn terminal_chat_or_err(state: &AppState, id: &str) -> Result<(), Response> {
 /// ข้อความผลลัพธ์หนึ่งคำสั่ง (แสดงในแชท)
 fn terminal_exec_text(command: &str, ok: bool, summary: &str, result: &Value) -> String {
     let mut text = format!("$ {}\n{} {}", command, if ok { "✓" } else { "✗" }, summary);
+    // สรุปผลในตัว (ไม่ใช้ AI): บอกว่าสำเร็จจริงไหม/ผลเป็นอย่างไร
+    if let Some((md, _)) = crate::terminal::digest(result) {
+        text.push_str("\n\n");
+        text.push_str(&md);
+    }
     for key in ["stdout", "stderr"] {
         if let Some(t) = result[key].as_str().filter(|t| !t.trim().is_empty()) {
             text.push_str(&format!("\n```\n{}\n```", t.trim_end()));

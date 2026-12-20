@@ -744,6 +744,11 @@ fn terminal_result_text(records: &[ToolExecutionRecord]) -> String {
             if let Some(cmd) = r.output["command"].as_str() {
                 block = format!("$ {cmd}\n{block}");
             }
+            // สรุปผลในตัว (ไม่ใช้ AI) เหมือนโหมดไม่ใช้ AI
+            if let Some((md, _)) = crate::terminal::digest(&r.output) {
+                block.push_str("\n\n");
+                block.push_str(&md);
+            }
             for key in ["stdout", "stderr"] {
                 if let Some(t) = r.output[key].as_str().filter(|t| !t.trim().is_empty()) {
                     block.push_str(&format!("\n```\n{}\n```", t.trim_end()));
