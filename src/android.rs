@@ -18,6 +18,7 @@ mod skill_scripts;
 mod state;
 mod store;
 mod terminal;
+mod terminal_summary;
 mod tools;
 
 use anyhow::{Context, Result};
