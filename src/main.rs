@@ -7,6 +7,7 @@ mod mapindex;
 mod memory;
 mod models;
 mod opencode;
+mod roblox_api;
 mod roblox_bridge;
 mod routes;
 mod state;

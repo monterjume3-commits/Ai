@@ -51,6 +51,32 @@ interface ScriptStorePanelProps {
   onClose: () => void;
 }
 
+// เทมเพลต UltimateSaveInstance (โหลด prepass.luau จาก GitHub ต้นฉบับ แล้วรันผ่าน executor)
+// ใช้กับเกมของตัวเองหรือเกมที่ได้รับอนุญาตเท่านั้น
+const USI_TEMPLATE = [
+  '-- UltimateSaveInstance (ใช้กับเกมของตัวเอง/ที่ได้รับอนุญาตเท่านั้น)',
+  '-- ต้องใช้ executor ที่มี loadstring, request/HttpGet, writefile; ตัวเลือกดูที่ README ของ USI',
+  'local usiprepass = loadstring(game:HttpGet("https://raw.githubusercontent.com/RiseBlox/UltimateSaveInstance/main/prepass.luau", true))()',
+  '',
+  'local Options = {} -- ตัวเลือกของ USI',
+  '',
+  'local PrepassOptions = {',
+  '    RequestsPerMinute  = 480,',
+  '    MaxInFlight        = 30,',
+  '    ApiUrl             = "https://api.lua.expert/v1/decompile",',
+  '    DecompilerOptions  = nil,',
+  '    IgnoreCache        = false,',
+  '    CacheFolder        = "usiprepass_cache",',
+  '    CacheExpirySeconds = 7 * 24 * 60 * 60,',
+  '    Verbose            = true,',
+  '    SkipPrepass        = false,',
+  '    SkipSaveInstance   = false,',
+  '}',
+  '',
+  'usiprepass(Options, PrepassOptions)',
+  '',
+].join('\n');
+
 const ORIGIN_LABEL: Record<Origin, string> = {
   studio: 'Studio',
   ai: 'AI เขียน',
@@ -186,6 +212,15 @@ export function ScriptStorePanel({ chatId, open, onClose }: ScriptStorePanelProp
     setMode('new');
   };
 
+  const startUsiTemplate = () => {
+    setSelected(null);
+    setPreview(null);
+    setShowVersions(false);
+    setDraftName('UltimateSaveInstance');
+    setDraftSource(USI_TEMPLATE);
+    setMode('new');
+  };
+
   const startEdit = () => {
     if (!selected) return;
     setDraftName(selected.name);
@@ -299,6 +334,14 @@ export function ScriptStorePanel({ chatId, open, onClose }: ScriptStorePanelProp
           <div className="flex items-center gap-1.5">
             <button type="button" onClick={startNew} className={textBtn}>
               <Plus className="size-3" /> เพิ่มสคริปต์
+            </button>
+            <button
+              type="button"
+              onClick={startUsiTemplate}
+              title="เพิ่มเทมเพลต UltimateSaveInstance"
+              className={textBtn}
+            >
+              <FileCode2 className="size-3" /> SaveInstance
             </button>
             <button type="button" onClick={() => void load()} title="รีเฟรช" className={iconBtn}>
               <RefreshCw className={loading ? 'size-3 animate-spin' : 'size-3'} />
