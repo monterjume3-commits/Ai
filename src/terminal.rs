@@ -115,6 +115,15 @@ pub fn workspace_dir(state: &AppState) -> PathBuf {
             return p;
         }
     }
+    // Android: โฟลเดอร์ Home ของโปรเซสมักชี้ไปที่ที่อ่าน/เขียนไม่ได้ (permission denied)
+    // จึงใช้โฟลเดอร์ส่วนตัวของแอป (ตรงกับ HOME ของ toolbox) เป็นค่าเริ่มต้น
+    if cfg!(target_os = "android") {
+        let home = state.data_dir.join("home");
+        let _ = std::fs::create_dir_all(&home);
+        if home.is_dir() {
+            return home;
+        }
+    }
     dirs::home_dir()
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."))
@@ -143,17 +152,137 @@ pub fn system_prompt(state: &AppState) -> String {
     } else {
         format!("\"${}\"", crate::skill_scripts::ENV_NAME)
     };
+    let android_note = if cfg!(target_os = "android") {
+        "Android: cwd is app-private. Shared storage is /sdcard (needs the user to grant file access); other apps' /data is never accessible. On 'permission denied' tell the user to tap the file-permission button; do not retry.\n"
+    } else {
+        ""
+    };
     // สั้นที่สุดเท่าที่ทำได้: ประหยัดโทเคนทุกเทิร์น
     format!(
         "Terminal agent. OS={os}, shell={shell}, cwd={ws}. Reply in Thai, very briefly.\n\
 Call run_command with ONE command per call (non-interactive, use -y/--no-pager). Do not explain before running; the command output is shown to the user automatically, so never repeat it.\n\
-Ask first before destructive commands (rm -rf, force push, reset --hard). Never print secrets.\n\
-Skill scripts: python {skills_ref}/<skill>/scripts/<name>.py",
+Ask first before destructive commands (rm -rf, force push, reset --hard). Never print secrets. The app asks the user to confirm risky commands: if a result says needs_approval or read_only_mode, stop and wait; never retry or work around it.\n\
+{android_note}Skill scripts: python {skills_ref}/<skill>/scripts/<name>.py",
         os = std::env::consts::OS,
         shell = shell,
         ws = ws.display(),
-        skills_ref = skills_ref
+        skills_ref = skills_ref,
+        android_note = android_note
     )
+}
+
+// ───────────────── ด่านความปลอดภัยของคำสั่งที่ AI สั่ง ─────────────────
+
+/// ระดับและเหตุผลที่คำสั่งนี้เสี่ยง (ใช้ในการ์ดยืนยัน) คืน None ถ้าไม่เสี่ยง
+pub fn risk_of(command: &str) -> Option<(&'static str, &'static str)> {
+    let c = format!(" {} ", command.to_lowercase());
+    let any = |ns: &[&str]| ns.iter().any(|n| c.contains(n));
+    if c.contains("| sh") || c.contains("| bash") {
+        return Some(("สูง", "ดาวน์โหลดสคริปต์จากเน็ตแล้วรันทันที โดยไม่ได้ตรวจเนื้อหา"));
+    }
+    if any(&[
+        " rm -rf", " rm -fr", " rm -r ", "remove-item", " shred ", " mkfs", " dd ", "format-volume",
+        " drop table", " drop database", "reset --hard", "push --force", "push -f", "--force-with-lease",
+        " git clean",
+    ]) {
+        return Some(("สูง", "ลบหรือเขียนทับข้อมูลถาวร หรือย้อนประวัติ กู้คืนไม่ได้"));
+    }
+    if any(&[
+        " rm ", " rmdir ", " del ", " erase ", " mv ", " truncate ", "> /", " pkg uninstall",
+        " pip uninstall", " npm uninstall",
+    ]) {
+        return Some(("กลาง", "ลบหรือย้ายไฟล์"));
+    }
+    if any(&[
+        " chmod ", " chown ", "chmod -r", "chown -r", " kill ", " killall ", " pkill ", " shutdown",
+        " reboot", "sudo ",
+    ]) {
+        return Some(("กลาง", "เปลี่ยนสิทธิ์ไฟล์ หรือหยุดโปรเซส/ระบบ"));
+    }
+    if any(&["curl ", "wget "]) {
+        return Some(("ต่ำ", "เชื่อมต่ออินเทอร์เน็ตหรือดาวน์โหลดไฟล์"));
+    }
+    None
+}
+
+/// คำสั่งที่แก้ไขไฟล์/ระบบ (ถูกบล็อกในโหมดอ่านอย่างเดียว)
+fn looks_like_write(command: &str) -> bool {
+    let c = format!(" {} ", command.to_lowercase());
+    matches!(risk_of(command), Some(("สูง", _)) | Some(("กลาง", _)))
+        || [" touch ", " mkdir ", " cp ", " tee ", " sed -i", " install ", ">>", " > "]
+            .iter()
+            .any(|n| c.contains(n))
+}
+
+fn terminal_mode(state: &AppState) -> String {
+    state
+        .store
+        .get_settings()
+        .map(|s| s.terminal_mode)
+        .unwrap_or_else(|_| "ask".into())
+}
+
+/// ด่านสำหรับคำสั่งที่ AI สั่งเท่านั้น (คำสั่งที่ผู้ใช้พิมพ์เองไม่ผ่านด่านนี้)
+/// คืน Some(ผลปฏิเสธ) ถ้าต้องหยุด — ผู้ใช้กดยืนยันในแชทแล้วคำสั่งจะรันผ่านเส้นทางคำสั่งตรง
+pub fn guard_ai_command(state: &AppState, args: &Value) -> Option<(bool, String, Value)> {
+    let command = args["command"].as_str().unwrap_or("").trim();
+    let mode = terminal_mode(state);
+    if mode == "auto" {
+        return None;
+    }
+    if mode == "readonly" && looks_like_write(command) {
+        return Some((
+            false,
+            "โหมดอ่านอย่างเดียว: คำสั่งนี้แก้ไขไฟล์ จึงไม่ถูกรัน (ผู้ใช้สลับโหมดได้ใต้ช่องพิมพ์)".into(),
+            json!({
+                "ok": false, "error": "read_only_mode", "command": command,
+                "note": "ยังไม่ได้รัน เพราะอยู่ในโหมดอ่านอย่างเดียว ใช้คำสั่งที่อ่านอย่างเดียว หรือบอกผู้ใช้ให้สลับโหมด"
+            }),
+        ));
+    }
+    if let Some((level, why)) = risk_of(command) {
+        if level != "ต่ำ" {
+            return Some((
+                false,
+                format!("🔒 รอยืนยัน (ความเสี่ยง{level}): {why}"),
+                json!({
+                    "ok": false, "error": "needs_approval", "risk": level, "reason": why, "command": command,
+                    "note": "ยังไม่ได้รัน รอผู้ใช้กดยืนยันในแชท ห้ามสั่งซ้ำและห้ามอ้อมด้วยคำสั่งอื่น"
+                }),
+            ));
+        }
+    }
+    None
+}
+
+/// ด่านของ write_file ที่ AI สั่ง: โหมดอ่านอย่างเดียวห้ามเขียน, โหมดถามก่อนห้ามเขียนนอก workspace
+pub fn guard_ai_write(state: &AppState, args: &Value) -> Option<(bool, String, Value)> {
+    let mode = terminal_mode(state);
+    if mode == "auto" {
+        return None;
+    }
+    if mode == "readonly" {
+        return Some((
+            false,
+            "โหมดอ่านอย่างเดียว: ไม่เขียนไฟล์ (ผู้ใช้สลับโหมดได้ใต้ช่องพิมพ์)".into(),
+            json!({ "ok": false, "error": "read_only_mode", "note": "ยังไม่ได้เขียนไฟล์" }),
+        ));
+    }
+    let raw = args["path"].as_str().unwrap_or("").trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let base = workspace_dir(state);
+    let target = resolve_path(&base, raw);
+    let escapes = target.components().any(|c| matches!(c, std::path::Component::ParentDir));
+    if !target.starts_with(&base) || escapes {
+        return Some((
+            false,
+            "🔒 ไฟล์อยู่นอก workspace จึงไม่เขียนให้ (สลับเป็นโหมดรันเองถ้าต้องการ)".into(),
+            json!({ "ok": false, "error": "outside_workspace", "path": target.display().to_string() }),
+        ));
+    }
+    None
 }
 
 // ───────────────── ความจำคำสั่ง (ไม่ใช้ AI) ─────────────────
@@ -567,6 +696,7 @@ pub async fn run_command(
             "stdout": stdout,
             "stderr": stderr,
             "truncated": out_clipped || err_clipped,
+            "permission_denied": stderr.to_lowercase().contains("permission denied"),
         }),
     )
 }

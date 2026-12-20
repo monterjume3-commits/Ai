@@ -164,6 +164,13 @@ pub struct AppSettings {
     /// อายุผลสแกนแมพที่ถือว่ายังใหม่พอ (วินาที) — ภายในช่วงนี้จะไม่สั่งสแกนซ้ำ, 0 = ปิดแคช
     #[serde(default = "default_scan_cache_ttl")]
     pub scan_cache_ttl_secs: u64,
+    /// โหมดเทอร์มินัลของ AI: "ask" (ถามก่อนรันคำสั่งเสี่ยง) | "readonly" (อ่านอย่างเดียว) | "auto" (รันเอง)
+    #[serde(default = "default_terminal_mode")]
+    pub terminal_mode: String,
+}
+
+fn default_terminal_mode() -> String {
+    "ask".into()
 }
 
 fn default_scan_cache_ttl() -> u64 {
@@ -193,6 +200,7 @@ impl Default for AppSettings {
             custom_system_prompt: String::new(),
             custom_system_prompt_mode: "prepend".into(),
             scan_cache_ttl_secs: default_scan_cache_ttl(),
+            terminal_mode: default_terminal_mode(),
         }
     }
 }

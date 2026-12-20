@@ -50,6 +50,7 @@ import { MacTitlebar } from './components/MacTitlebar';
 import { MarkdownMessage } from './components/MarkdownMessage';
 import { ModelPicker } from './components/ModelPicker';
 import { SkillPicker } from './components/SkillPicker';
+import { TerminalSafetyBar, type PendingApproval, type TerminalMode } from './components/TerminalSafetyBar';
 import {
   SlashCommandMenu,
   buildSlashItems,
@@ -103,6 +104,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   custom_system_prompt: '',
   custom_system_prompt_mode: 'prepend',
   scan_cache_ttl_secs: 300,
+  terminal_mode: 'ask',
 };
 
 const DEFAULT_OPENCODE: OpenCodeStatus = {
@@ -208,6 +210,8 @@ export function App() {
   // Settings modal
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [settingsTab, setSettingsTab] = React.useState<SettingsTab>('providers');
+  const [dismissedApprovalId, setDismissedApprovalId] = React.useState<string | null>(null);
+  const [aiMenuOpen, setAiMenuOpen] = React.useState(false);
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const composerRef = React.useRef<HTMLTextAreaElement>(null);
@@ -1195,6 +1199,51 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
 
   const activeChat = detail?.chat || chats.find((c) => c.id === activeChatId) || null;
   const isTerminalChat = activeChat?.chat_mode === 'terminal';
+
+  // เทอร์มินัล: ถ้าข้อความล่าสุดของ AI คือ "🔒 รอยืนยัน" แสดงการ์ดให้ผู้ใช้กดรัน/ไม่รัน
+  const pendingApproval = React.useMemo<PendingApproval | null>(() => {
+    if (!isTerminalChat || !detail || detail.messages.length === 0) return null;
+    const last = detail.messages[detail.messages.length - 1];
+    if (last.role !== 'assistant' || last.id === dismissedApprovalId) return null;
+    const m = last.content.match(/\$ ([\s\S]+?)\n✗ 🔒 รอยืนยัน \(ความเสี่ยง([^)]*)\): ([^\n]*)/);
+    if (!m) return null;
+    return { id: last.id, command: m[1].trim(), reason: `ความเสี่ยง${m[2]}: ${m[3]}` };
+  }, [isTerminalChat, detail, dismissedApprovalId]);
+
+  const permissionHint = React.useMemo(() => {
+    if (!isTerminalChat || !detail || detail.messages.length === 0) return false;
+    const last = detail.messages[detail.messages.length - 1];
+    return last.role === 'assistant' && /permission denied|ไม่มีสิทธิ์/i.test(last.content);
+  }, [isTerminalChat, detail]);
+
+  const terminalModeLabel: Record<TerminalMode, string> = { ask: 'ถามก่อน', readonly: 'อ่านอย่างเดียว', auto: 'รันเอง' };
+
+  const handleTerminalModeChange = async (mode: TerminalMode) => {
+    try {
+      const res = await apiFetch<{ settings: AppSettings }>('/api/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ ...settings, terminal_mode: mode }),
+      });
+      setSettings(res.settings);
+    } catch (e) {
+      setBanner({ kind: 'error', message: `เปลี่ยนโหมดไม่สำเร็จ: ${String(e)}` });
+    }
+  };
+
+  // ผู้ใช้กดยืนยัน → รันผ่านเส้นทางคำสั่งตรง (ไม่ผ่านด่านของ AI) แล้วโหลดแชทใหม่
+  const handleApproveCommand = async (p: PendingApproval) => {
+    if (!activeChatId) return;
+    setDismissedApprovalId(p.id);
+    try {
+      await apiFetch(`/api/chats/${encodeURIComponent(activeChatId)}/terminal/exec`, {
+        method: 'POST',
+        body: JSON.stringify({ command: p.command }),
+      });
+      await loadChatDetail(activeChatId);
+    } catch (e) {
+      setBanner({ kind: 'error', message: `รันคำสั่งไม่สำเร็จ: ${String(e)}` });
+    }
+  };
   // แชทเทอร์มินัลไม่มีแผง DEX: ถ้ามือถือค้างอยู่แท็บ DEX ให้กลับมาที่แชท
   const effectiveMobilePane = isTerminalChat && mobilePane === 'dex' ? 'chat' : mobilePane;
 
@@ -2071,27 +2120,70 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                   </div>
                 </div>
 
+                {isTerminalChat && (
+                  <div className="mt-2">
+                    <TerminalSafetyBar
+                      permissionHint={permissionHint}
+                      pending={pendingApproval}
+                      onApprove={handleApproveCommand}
+                      onDismiss={(p) => setDismissedApprovalId(p.id)}
+                    />
+                  </div>
+                )}
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2 text-[10.5px] text-[var(--faint)]">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {isTerminalChat && (
-                      <button
-                        type="button"
-                        onClick={toggleTerminalNoAi}
-                        aria-pressed={terminalNoAi}
-                        title={
-                          terminalNoAi
-                            ? 'ตอนนี้: ไม่ใช้ AI — ทุกข้อความรันเป็นคำสั่งตรงๆ (แตะเพื่อกลับไปใช้ AI)'
-                            : 'ตอนนี้: ใช้ AI — AI สั่งคำสั่งให้ (แตะเพื่อสลับเป็นไม่ใช้ AI ประหยัดโทเคน)'
-                        }
-                        className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors ${
-                          terminalNoAi
-                            ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-                            : 'border-[var(--line-strong)] bg-[var(--panel)] text-[var(--muted)] hover:border-sky-500/40 hover:text-sky-300'
-                        }`}
-                      >
-                        {terminalNoAi ? <Terminal className="size-3" /> : <Sparkles className="size-3" />}
-                        <span>{terminalNoAi ? 'ไม่ใช้ AI' : 'ใช้ AI'}</span>
-                      </button>
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => setAiMenuOpen((v) => !v)}
+                          aria-haspopup="menu"
+                          aria-expanded={aiMenuOpen}
+                          title="เลือกว่าจะใช้ AI หรือไม่ และ AI ทำอะไรได้แค่ไหน"
+                          className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors ${
+                            terminalNoAi
+                              ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                              : settings.terminal_mode === 'auto'
+                              ? 'border-rose-500/50 bg-rose-500/15 text-rose-200'
+                              : 'border-sky-500/50 bg-sky-500/15 text-sky-200'
+                          }`}
+                        >
+                          {terminalNoAi ? <Terminal className="size-3" /> : <Sparkles className="size-3" />}
+                          <span>{terminalNoAi ? 'ไม่ใช้ AI' : `AI · ${terminalModeLabel[settings.terminal_mode ?? 'ask']}`}</span>
+                        </button>
+                        {aiMenuOpen && (
+                          <div
+                            role="menu"
+                            className="absolute bottom-9 left-0 z-20 w-56 overflow-hidden rounded-xl border border-[var(--line-strong)] bg-[var(--panel)] py-1 text-[12px] shadow-lg"
+                          >
+                            {([
+                              ['readonly', 'AI · อ่านอย่างเดียว', 'ดูไฟล์ได้ แก้หรือลบไม่ได้'],
+                              ['ask', 'AI · ถามก่อน', 'คำสั่งลบ/ย้ายต้องกดยืนยัน'],
+                              ['auto', 'AI · รันเอง', 'ไม่ถามเลย ใช้เมื่อไว้ใจ'],
+                              ['noai', 'ไม่ใช้ AI', 'พิมพ์คำสั่งตรงๆ ประหยัดโทเคน'],
+                            ] as const).map(([id, label, hint]) => (
+                              <button
+                                key={id}
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setAiMenuOpen(false);
+                                  if (id === 'noai') {
+                                    if (!terminalNoAi) toggleTerminalNoAi();
+                                    return;
+                                  }
+                                  if (terminalNoAi) toggleTerminalNoAi();
+                                  void handleTerminalModeChange(id);
+                                }}
+                                className="block w-full px-3 py-2 text-left hover:bg-[var(--line)]"
+                              >
+                                <span className="block font-medium text-[var(--text)]">{label}</span>
+                                <span className="block text-[10.5px] text-[var(--faint)]">{hint}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     )}
                     <button
                       type="button"

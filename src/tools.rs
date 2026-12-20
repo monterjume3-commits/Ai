@@ -815,9 +815,15 @@ pub async fn execute_tool(
                 json!({ "ok": false, "error": "terminal_mode_required" }),
             )
         }
-        "run_command" => crate::terminal::run_command(state, args, cancel).await,
+        "run_command" => match crate::terminal::guard_ai_command(state, args) {
+            Some(blocked) => blocked,
+            None => crate::terminal::run_command(state, args, cancel).await,
+        },
         "read_file" => crate::terminal::read_file(state, args),
-        "write_file" => crate::terminal::write_file(state, args),
+        "write_file" => match crate::terminal::guard_ai_write(state, args) {
+            Some(blocked) => blocked,
+            None => crate::terminal::write_file(state, args),
+        },
         "list_dir" => crate::terminal::list_dir(state, args),
         other => (
             false,

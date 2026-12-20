@@ -101,6 +101,9 @@ fn failure_reason(command: &str, is_curl: bool, exit_code: Option<i64>, err: &st
         return format!("ไม่พบคำสั่ง `{name}` (ยังไม่ได้ติดตั้ง หรือพิมพ์ชื่อผิด)");
     }
     if lower.contains("permission denied") {
+        if cfg!(target_os = "android") {
+            return "ไม่มีสิทธิ์ (permission denied) — ถ้าเป็น /sdcard ให้กดปุ่ม \"ขอสิทธิ์ไฟล์\" ใต้ช่องพิมพ์ · /data ของแอปอื่นเปิดไม่ได้บน Android · ใช้โฟลเดอร์ ~ ของแอปแทนได้".into();
+        }
         return "ไม่มีสิทธิ์ (permission denied)".into();
     }
     if lower.contains("no such file or directory") {

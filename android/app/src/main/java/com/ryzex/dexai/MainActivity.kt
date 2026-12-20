@@ -145,6 +145,45 @@ class MainActivity : Activity() {
         fun setEnabled(enabled: Boolean) {
             runOnUiThread { setFloatingEnabled(enabled) }
         }
+
+        /** เทอร์มินัล: มีสิทธิ์เข้าถึงไฟล์ในเครื่อง (/sdcard) หรือยัง */
+        @JavascriptInterface
+        fun hasStorageAccess(): Boolean = storageGranted()
+
+        /** เปิดหน้าตั้งค่าให้ผู้ใช้อนุญาตการเข้าถึงไฟล์ */
+        @JavascriptInterface
+        fun requestStorageAccess() {
+            runOnUiThread { askStorageAccess() }
+        }
+    }
+
+    private fun storageGranted(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.os.Environment.isExternalStorageManager()
+        } else {
+            checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+
+    private fun askStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+                )
+            } catch (_: Exception) {
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                } catch (_: Exception) { }
+            }
+        } else {
+            requestPermissions(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ),
+                2
+            )
+        }
     }
 
     private fun setFloatingEnabled(enabled: Boolean) {

@@ -175,6 +175,7 @@ export interface AppSettings {
   custom_system_prompt: string;
   custom_system_prompt_mode: 'prepend' | 'replace';
   scan_cache_ttl_secs: number;
+  terminal_mode: 'ask' | 'readonly' | 'auto';
 }
 
 export interface OpenCodeStatus {
