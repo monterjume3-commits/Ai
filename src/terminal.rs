@@ -378,9 +378,17 @@ fn shell_command(command: &str) -> tokio::process::Command {
 #[cfg(target_os = "android")]
 fn shell_command_android(command: &str, data_dir: &Path) -> tokio::process::Command {
     if let Some(tb) = crate::toolbox::ensure(data_dir) {
-        let mut c = tokio::process::Command::new(&tb.busybox);
-        // busybox เลือก applet จาก argv[0] จึงต้องตั้งเป็น "busybox" (ชื่อไฟล์จริงคือ libbusybox.so)
-        c.arg0("busybox").arg("sh").arg("-c").arg(command);
+        // ถ้า busybox ตัวนี้ไม่มีเชลล์ (applet sh) ให้ใช้ /system/bin/sh แต่ยังได้ PATH ของ toolbox
+        let mut c = if tb.bin.join("sh").exists() {
+            let mut c = tokio::process::Command::new(&tb.busybox);
+            // busybox เลือก applet จาก argv[0] จึงต้องตั้งเป็น "busybox" (ชื่อไฟล์จริงคือ libbusybox.so)
+            c.arg0("busybox").arg("sh").arg("-c").arg(command);
+            c
+        } else {
+            let mut c = tokio::process::Command::new("/system/bin/sh");
+            c.arg("-c").arg(command);
+            c
+        };
         crate::toolbox::apply_env(&mut c, tb);
         return c;
     }

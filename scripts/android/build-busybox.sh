@@ -28,6 +28,13 @@ set_cfg SYSROOT '""'
 set_cfg EXTRA_CFLAGS '"-DANDROID -D__ANDROID__ -DSK_RELEASE -fno-short-enums -Wno-error -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -Wno-int-conversion"'
 set_cfg EXTRA_LDFLAGS '"-static"'
 set_cfg STATIC y
+# defconfig ของ upstream ปิดเชลล์ (ash) และ date/df/kill ไว้ — เปิดกลับมา ไม่งั้น `busybox sh -c` ใช้ไม่ได้
+for k in ASH ASH_ALIAS ASH_GETOPTS ASH_ECHO ASH_PRINTF ASH_TEST ASH_CMDCMD ASH_BASH_COMPAT \
+         ASH_RANDOM_SUPPORT ASH_EXPAND_PRMT FEATURE_SH_IS_ASH DATE DF KILL KILLALL PGREP PKILL; do
+  set_cfg "$k" y
+done
+sed -i '/^CONFIG_FEATURE_SH_IS_NONE=y/d' .config
+echo "# CONFIG_FEATURE_SH_IS_NONE is not set" >> .config
 # ฟีเจอร์ที่ bionic ไม่มี/ไม่จำเป็น
 for k in SELINUX FEATURE_UTMP FEATURE_WTMP; do
   sed -i "/^CONFIG_$k=/d;/^# CONFIG_$k is not set/d" .config
