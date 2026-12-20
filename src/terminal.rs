@@ -131,7 +131,13 @@ fn resolve_path(base: &Path, raw: &str) -> PathBuf {
 
 pub fn system_prompt(state: &AppState) -> String {
     let ws = workspace_dir(state);
-    let shell = if cfg!(windows) { "PowerShell" } else { "sh" };
+    let shell = if cfg!(windows) {
+        "PowerShell"
+    } else if cfg!(target_os = "android") {
+        "busybox sh (Android; no git/python unless installed; use busybox applets)"
+    } else {
+        "sh"
+    };
     let skills_ref = if cfg!(windows) {
         format!("$env:{}", crate::skill_scripts::ENV_NAME)
     } else {
@@ -360,8 +366,24 @@ fn shell_command(command: &str) -> tokio::process::Command {
     c
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "android")))]
 fn shell_command(command: &str) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new("sh");
+    c.arg("-c").arg(command);
+    c
+}
+
+/// Android: ใช้ busybox ที่ฝังมากับ APK (`libbusybox.so`) เป็นเชลล์ + ชุดคำสั่งพื้นฐาน
+/// ถ้าไม่มี busybox (เช่น build เก่า) จะถอยกลับไปใช้ /system/bin/sh ของเครื่อง
+#[cfg(target_os = "android")]
+fn shell_command_android(command: &str, data_dir: &Path) -> tokio::process::Command {
+    if let Some(tb) = crate::toolbox::ensure(data_dir) {
+        let mut c = tokio::process::Command::new(&tb.busybox);
+        // busybox เลือก applet จาก argv[0] จึงต้องตั้งเป็น "busybox" (ชื่อไฟล์จริงคือ libbusybox.so)
+        c.arg0("busybox").arg("sh").arg("-c").arg(command);
+        crate::toolbox::apply_env(&mut c, tb);
+        return c;
+    }
     let mut c = tokio::process::Command::new("sh");
     c.arg("-c").arg(command);
     c
@@ -433,6 +455,9 @@ pub async fn run_command(
         .unwrap_or(DEFAULT_TIMEOUT_SECS)
         .clamp(1, MAX_TIMEOUT_SECS);
 
+    #[cfg(target_os = "android")]
+    let mut cmd = shell_command_android(&command, &state.data_dir);
+    #[cfg(not(target_os = "android"))]
     let mut cmd = shell_command(&command);
     // เชื่อมสคริปต์ของสกิลเข้ากับเทอร์มินัล: ให้ทุกคำสั่งรู้ตำแหน่งสคริปต์และใช้ UTF-8
     let _ = crate::skill_scripts::ensure(&state.data_dir);

@@ -19,6 +19,8 @@ mod state;
 mod store;
 mod terminal;
 mod terminal_summary;
+#[cfg(target_os = "android")]
+mod toolbox;
 mod tools;
 
 use anyhow::{Context, Result};

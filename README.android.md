@@ -28,3 +28,16 @@ gradle -p android assembleRelease
 - ปุ่มเลือกโฟลเดอร์ในตั้งค่าไม่ทำงาน
 - APK เซ็นด้วย debug key เพื่อให้ติดตั้งได้ทันที ถ้าจะเผยแพร่ให้ใช้ keystore ของตัวเอง
 - สร้างมาสำหรับ arm64-v8a (มือถือส่วนใหญ่) ถ้าต้องการ 32-bit ให้เพิ่ม `-t armeabi-v7a`
+
+## เทอร์มินัลในแอป (ไม่ต้องใช้ Termux)
+
+CI คอมไพล์ busybox แบบ static (`scripts/android/build-busybox.sh`) แล้วฝังใน APK เป็น `libbusybox.so`
+เหมือนกับ `libllama_server.so` (Android ยอมให้รันไฟล์ใน nativeLibraryDir แม้ targetSdk 34)
+ตอนรันคำสั่ง แอปจะสร้าง symlink (`ls`, `grep`, `sed`, `awk`, `tar`, `vi` ...) ใน `<data>/usr/bin`
+แล้วตั้ง `PATH`, `HOME`, `TMPDIR` ให้ ถ้า APK ไม่มี busybox จะถอยกลับไปใช้ `/system/bin/sh`
+
+เพิ่มโปรแกรมใหม่ในอนาคต: ให้ CI คอมไพล์แบบ static เป็น `lib<ชื่อ>.so` ใส่ใน `jniLibs/arm64-v8a`
+แล้วเพิ่มคู่ชื่อใน `EXTRA_BINARIES` ที่ `src/toolbox.rs`
+
+ข้อจำกัด: busybox ไม่มี git/python, `#!/usr/bin/env` ไม่มีบน Android, และ busybox wget อาจรองรับ https ไม่ครบ
+busybox เป็น GPLv2 ถ้าแจกจ่าย APK ต้องแนบ/ชี้ซอร์สของ busybox ตามไลเซนส์
