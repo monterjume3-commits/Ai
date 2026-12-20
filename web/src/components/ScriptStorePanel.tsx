@@ -103,7 +103,7 @@ function formatWhen(iso: string): string {
 function OriginBadge({ origin }: { origin: Origin }) {
   return (
     <span
-      className={`rounded border px-1 py-px text-[9.5px] font-medium ${ORIGIN_STYLE[origin] ?? ORIGIN_STYLE.manual}`}
+      className={`shrink-0 whitespace-nowrap rounded border px-1 py-px text-[9.5px] font-medium ${ORIGIN_STYLE[origin] ?? ORIGIN_STYLE.manual}`}
     >
       {ORIGIN_LABEL[origin] ?? origin}
     </span>
@@ -111,9 +111,9 @@ function OriginBadge({ origin }: { origin: Origin }) {
 }
 
 const iconBtn =
-  'grid size-7 place-items-center rounded-md border border-[var(--line-strong)] text-[var(--muted)] hover:text-[var(--text)]';
+  'grid size-7 shrink-0 place-items-center rounded-md border border-[var(--line-strong)] text-[var(--muted)] hover:text-[var(--text)]';
 const textBtn =
-  'inline-flex h-7 items-center gap-1 rounded-md border border-[var(--line-strong)] px-2 text-[11px] text-[var(--muted)] hover:text-[var(--text)]';
+  'inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--line-strong)] px-2 text-[11px] text-[var(--muted)] hover:text-[var(--text)]';
 
 export function ScriptStorePanel({ chatId, open, onClose }: ScriptStorePanelProps) {
   const base = `/api/chats/${encodeURIComponent(chatId)}/scripts`;
@@ -159,6 +159,15 @@ export function ScriptStorePanel({ chatId, open, onClose }: ScriptStorePanelProp
       void load();
     }
   }, [open, load]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   const loadVersions = async (path: string) => {
     try {
@@ -320,20 +329,35 @@ export function ScriptStorePanel({ chatId, open, onClose }: ScriptStorePanelProp
   const shownSource = preview ? preview.source : selected?.source || '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3">
-      <div className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[var(--line-strong)] bg-[var(--side-solid)] shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] p-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
-            <FileCode2 className="size-4 text-sky-300" />
-            ที่เก็บสคริปต์
-            <span className="font-mono text-[11px] font-normal text-[var(--faint)]">
-              {items.length} ตัว
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 md:p-3"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex h-[92dvh] w-full max-w-5xl md:h-[88vh] flex-col overflow-hidden rounded-xl border border-[var(--line-strong)] bg-[var(--side-solid)] shadow-2xl">
+        {/* Header: มือถือ = แถว 1 ชื่อ+ปุ่มปิด, แถว 2 ปุ่มคำสั่ง; เดสก์ท็อป = แถวเดียว */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] p-3">
+          <div className="order-1 flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-hidden text-[13px] font-semibold text-[var(--text)] md:gap-2 md:text-sm">
+            <FileCode2 className="size-4 shrink-0 text-sky-300" />
+            <span className="shrink-0 whitespace-nowrap">ที่เก็บสคริปต์</span>
+            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-normal text-[var(--faint)]">
+              {items.length}
+              <span className="max-md:hidden"> ตัว</span>
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onClose}
+            title="ปิด"
+            aria-label="ปิด"
+            className="order-2 grid size-9 shrink-0 place-items-center rounded-md border border-[var(--line-strong)] text-[var(--muted)] hover:text-[var(--text)] md:order-3 md:size-7"
+          >
+            <X className="size-4 md:size-3.5" />
+          </button>
+          <div className="order-3 flex w-full flex-wrap items-center gap-1.5 md:order-2 md:w-auto">
             <button type="button" onClick={startNew} className={textBtn}>
-              <Plus className="size-3" /> เพิ่มสคริปต์
+              <Plus className="size-3" /> เพิ่ม<span className="max-md:hidden">สคริปต์</span>
             </button>
             <button
               type="button"
@@ -349,16 +373,17 @@ export function ScriptStorePanel({ chatId, open, onClose }: ScriptStorePanelProp
             {items.length > 0 && (
               <>
                 <a href={scriptsExportUrl(chatId, 'lua')} download className={textBtn}>
-                  <Download className="size-3" /> ทั้งหมด .lua
+                  <Download className="size-3" /> <span className="max-md:hidden">ทั้งหมด</span> .lua
                 </a>
-                <a href={scriptsExportUrl(chatId, 'json')} download className={textBtn}>
+                <a
+                  href={scriptsExportUrl(chatId, 'json')}
+                  download
+                  className={textBtn + ' max-md:hidden'}
+                >
                   <Download className="size-3" /> .json
                 </a>
               </>
             )}
-            <button type="button" onClick={onClose} title="ปิด" className={iconBtn}>
-              <X className="size-3.5" />
-            </button>
           </div>
         </div>
 
@@ -487,7 +512,7 @@ export function ScriptStorePanel({ chatId, open, onClose }: ScriptStorePanelProp
                 <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] px-3 py-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="truncate text-xs font-semibold text-[var(--text)]">
+                      <span className="min-w-0 truncate text-xs font-semibold text-[var(--text)]">
                         {selected.name}
                       </span>
                       <OriginBadge origin={selected.origin} />
