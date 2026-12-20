@@ -668,6 +668,7 @@ pub fn tool_definitions_openai() -> Vec<Value> {
 }
 
 /// เครื่องมือที่ไม่ผูกกับ Roblox และใช้ได้ในแชทโหมดเทอร์มินัลด้วย
+#[allow(dead_code)]
 const TERMINAL_MODE_GENERAL_TOOLS: &[&str] = &[
     "list_skills",
     "use_skill",
@@ -696,7 +697,8 @@ pub fn filter_tools_for_mode(tools: Vec<Value>, chat_mode: &str) -> Vec<Value> {
             let name = tool_def_name(t);
             let is_terminal_tool = crate::terminal::TERMINAL_TOOL_NAMES.contains(&name);
             if chat_mode == "terminal" {
-                is_terminal_tool || TERMINAL_MODE_GENERAL_TOOLS.contains(&name)
+                // โหมดเทอร์มินัลใช้เครื่องมือขั้นต่ำเพื่อประหยัดโทเคน
+                crate::terminal::TERMINAL_MIN_TOOL_NAMES.contains(&name)
             } else {
                 !is_terminal_tool
             }

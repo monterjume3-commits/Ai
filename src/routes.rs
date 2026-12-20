@@ -57,6 +57,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/chats/{id}/scripts/read", get(script_read_route))
         .route("/api/chats/{id}/scripts/export", get(scripts_export_route))
         .route("/api/chats/{id}/execute", post(trigger_execute))
+        .route("/api/chats/{id}/terminal/exec", post(terminal_exec_route))
+        .route("/api/chats/{id}/terminal/ask", post(terminal_ask_route))
+        .route("/api/chats/{id}/terminal/forget", post(terminal_forget_route))
         .route("/api/chats/{id}/disconnect", post(disconnect_chat))
         .route("/api/chats/{id}/rotate-token", post(rotate_token))
         .route(
@@ -735,6 +738,139 @@ async fn trigger_execute(
     }
 }
 
+#[derive(Deserialize)]
+struct TerminalExecBody {
+    command: String,
+    #[serde(default)]
+    cwd: Option<String>,
+    #[serde(default)]
+    timeout_secs: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct TerminalAskBody {
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct TerminalForgetBody {
+    /// ไม่ใส่ = ลบทั้งหมด; ใส่ข้อความ = ลบเฉพาะรายการของข้อความนั้น
+    #[serde(default)]
+    text: Option<String>,
+}
+
+fn terminal_chat_or_err(state: &AppState, id: &str) -> Result<(), Response> {
+    match state.store.get_chat(id) {
+        Ok(Some((chat, _))) if chat.chat_mode == "terminal" => Ok(()),
+        Ok(Some(_)) => Err(err_json(StatusCode::BAD_REQUEST, "chat is not in terminal mode")),
+        Ok(None) => Err(err_json(StatusCode::NOT_FOUND, "chat not found")),
+        Err(e) => Err(err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
+}
+
+/// ข้อความผลลัพธ์หนึ่งคำสั่ง (แสดงในแชท)
+fn terminal_exec_text(command: &str, ok: bool, summary: &str, result: &Value) -> String {
+    let mut text = format!("$ {}\n{} {}", command, if ok { "✓" } else { "✗" }, summary);
+    for key in ["stdout", "stderr"] {
+        if let Some(t) = result[key].as_str().filter(|t| !t.trim().is_empty()) {
+            text.push_str(&format!("\n```\n{}\n```", t.trim_end()));
+        }
+    }
+    text
+}
+
+/// บันทึกคู่ข้อความ (ผู้ใช้ + ผลลัพธ์) ลงแชทเหมือนเทิร์นปกติ แล้วส่ง SSE ให้หน้าเว็บแสดง
+fn terminal_record(state: &AppState, id: &str, user_line: &str, text: &str) -> Result<(), Response> {
+    for (role, content) in [("user", user_line), ("assistant", text)] {
+        match state.store.append_message(id, role, content, &[], None, None, None) {
+            Ok(msg) => state.emit("message_created", Some(id), json!(msg)),
+            Err(e) => return Err(err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+        }
+    }
+    Ok(())
+}
+
+/// รันคำสั่งเทอร์มินัลตรงๆ โดยไม่ผ่านโมเดล AI (ใช้ได้เฉพาะแชทโหมด terminal)
+async fn terminal_exec_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<TerminalExecBody>,
+) -> Response {
+    if let Err(r) = terminal_chat_or_err(&state, &id) {
+        return r;
+    }
+    let command = body.command.trim().to_string();
+    if command.is_empty() {
+        return err_json(StatusCode::BAD_REQUEST, "command cannot be empty");
+    }
+    let mut args = json!({ "command": command });
+    if let Some(c) = body.cwd.filter(|c| !c.trim().is_empty()) {
+        args["cwd"] = json!(c);
+    }
+    if let Some(t) = body.timeout_secs {
+        args["timeout_secs"] = json!(t);
+    }
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let (ok, summary, result) = crate::terminal::run_command(&state, &args, cancel).await;
+    let text = terminal_exec_text(&command, ok, &summary, &result);
+    if let Err(r) = terminal_record(&state, &id, &format!("$ {command}"), &text) {
+        return r;
+    }
+    Json(json!({ "hit": true, "summary": summary, "result": result })).into_response()
+}
+
+/// ถ้าข้อความนี้เคยสั่งสำเร็จแล้ว (อยู่ในความจำคำสั่ง) รันลำดับคำสั่งจากความจำเลย ไม่เรียก AI
+/// - ไม่เจอในความจำ → { "hit": false }
+/// - รันแล้วมีคำสั่งไหนล้มเหลว → ลบความจำนั้นทิ้ง แล้วตอบ { "hit": false, "stale": true }
+///   (ไม่บันทึกอะไรลงแชท หน้าเว็บจึงส่งข้อความเดิมให้ AI คิดใหม่ตามปกติ)
+async fn terminal_ask_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<TerminalAskBody>,
+) -> Response {
+    if let Err(r) = terminal_chat_or_err(&state, &id) {
+        return r;
+    }
+    let Some(cmds) = crate::terminal::cached_commands(&state, &body.text) else {
+        return Json(json!({ "hit": false })).into_response();
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for (command, cwd) in cmds {
+        let mut args = json!({ "command": command });
+        if let Some(c) = cwd {
+            args["cwd"] = json!(c);
+        }
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let (ok, summary, result) = crate::terminal::run_command(&state, &args, cancel).await;
+        if !ok {
+            crate::terminal::drop_cached(&state, &body.text);
+            return Json(json!({ "hit": false, "stale": true })).into_response();
+        }
+        parts.push(terminal_exec_text(&command, ok, &summary, &result));
+    }
+    let text = parts.join("\n\n");
+    if let Err(r) = terminal_record(&state, &id, body.text.trim(), &text) {
+        return r;
+    }
+    Json(json!({ "hit": true, "count": parts.len() })).into_response()
+}
+
+/// ลบความจำคำสั่ง: ทั้งหมด หรือเฉพาะรายการของข้อความที่ระบุ
+async fn terminal_forget_route(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<TerminalForgetBody>,
+) -> Response {
+    if let Err(r) = terminal_chat_or_err(&state, &id) {
+        return r;
+    }
+    let removed = match body.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => usize::from(crate::terminal::drop_cached(&state, t)),
+        None => crate::terminal::forget_all(&state),
+    };
+    Json(json!({ "removed": removed })).into_response()
+}
+
 async fn disconnect_chat(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     match state.store.disconnect_chat(&id, true) {
         Ok(Some(chat)) => {
@@ -1373,6 +1509,17 @@ fn spawn_ai_turn(
         if let Some(ref rid) = resuming_msg_id {
             prior_history.retain(|m| &m.id != rid);
         }
+        // เทอร์มินัล: ส่งประวัติแค่ท้ายๆ ให้โมเดล (ประหยัดโทเคน) และให้เริ่มที่ข้อความผู้ใช้เสมอ
+        if chat.chat_mode == "terminal" {
+            const TERMINAL_HISTORY_KEEP: usize = 6;
+            if prior_history.len() > TERMINAL_HISTORY_KEEP {
+                let cut = prior_history.len() - TERMINAL_HISTORY_KEEP;
+                prior_history.drain(..cut);
+            }
+            while prior_history.first().is_some_and(|m| m.role != "user") {
+                prior_history.remove(0);
+            }
+        }
         let effective_user_text = if let Some(ref seed) = resume_seed {
             if let Some(last_u) = prior_history.iter_mut().rev().find(|m| m.role == "user") {
                 last_u.content = format!("{}\n\n{}", last_u.content, seed.checkpoint_note);
@@ -1499,9 +1646,7 @@ fn spawn_ai_turn(
                     Some(prov) => {
                         let skills = bg_state.store.list_skills().unwrap_or_default();
                         let mut sys = if chat.chat_mode == "terminal" {
-                            let mut p = crate::terminal::system_prompt(&bg_state);
-                            p.push_str(&crate::terminal::skills_catalogue(&skills));
-                            p
+                            crate::terminal::system_prompt(&bg_state)
                         } else if normal_chat {
                             "You are a helpful general-purpose AI assistant. Respond in Thai unless the user writes in another language. Answer conversationally and accurately. Do not assume Roblox context, do not invoke Roblox tools, and do not claim to inspect a game unless explicitly asked and the relevant connection is available.".to_string()
                         } else if crate::ai::is_local_provider(&prov) {
@@ -1533,7 +1678,11 @@ fn spawn_ai_turn(
                                 &pinned_skill_ids,
                             )
                         };
-                        let mem_prompt = crate::memory::memory_prompt_for_chat(&bg_state, &chat);
+                        let mem_prompt = if chat.chat_mode == "terminal" {
+                            String::new() // เทอร์มินัล: ไม่แนบความจำ ประหยัดโทเคน
+                        } else {
+                            crate::memory::memory_prompt_for_chat(&bg_state, &chat)
+                        };
                         if crate::ai::is_local_provider(&prov) && mem_prompt.chars().count() > 1200 {
                             sys.push_str(&mem_prompt.chars().take(1200).collect::<String>());
                         } else {

@@ -732,6 +732,29 @@ fn extract_model_ids(body: &Value) -> Vec<String> {
     Vec::new()
 }
 
+/// ข้อความผลลัพธ์สั้นๆ ของโหมดเทอร์มินัล สร้างจากผลคำสั่งที่รันจริง (ไม่ต้องให้โมเดลสรุป)
+fn terminal_result_text(records: &[ToolExecutionRecord]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for r in records {
+        if r.name == "update_plan" {
+            continue;
+        }
+        let mut block = format!("{} {}", if r.ok { "✓" } else { "✗" }, r.summary);
+        if r.name == "run_command" {
+            if let Some(cmd) = r.output["command"].as_str() {
+                block = format!("$ {cmd}\n{block}");
+            }
+            for key in ["stdout", "stderr"] {
+                if let Some(t) = r.output[key].as_str().filter(|t| !t.trim().is_empty()) {
+                    block.push_str(&format!("\n```\n{}\n```", t.trim_end()));
+                }
+            }
+        }
+        parts.push(block);
+    }
+    parts.join("\n\n")
+}
+
 pub async fn run_agent_provider_completion<F, T>(
     state: &AppState,
     chat_id: &str,
@@ -1541,6 +1564,13 @@ where
             });
             let mut rec = execute_tool(state, chat_id, tc, cancel.clone()).await;
             rec.id = step_id;
+            if chat_mode == "terminal" && rec.ok {
+                match tc.name.as_str() {
+                    "run_command" => crate::terminal::remember_command(state, chat_id, &tc.arguments),
+                    "write_file" => crate::terminal::mark_unreplayable(state, chat_id),
+                    _ => {}
+                }
+            }
             on_tool(AgentToolEvent::Finished(rec.clone()));
             let out_limit = if tc.name == "use_skill" { 36_000 } else { 10_000 };
             let mut result_str = serialize_tool_output_for_llm(&rec.output, out_limit);
@@ -1553,8 +1583,15 @@ where
             }));
             all_tool_records.push(rec);
         }
+        // โหมดเทอร์มินัล: โมเดลสั่งคำสั่ง → รัน → แสดงผล แล้วจบเทิร์นทันที (ไม่เรียกโมเดลซ้ำเพื่อสรุป ประหยัดโทเคน)
+        if chat_mode == "terminal" {
+            break;
+        }
     }
 
+    if chat_mode == "terminal" && all_text.trim().is_empty() {
+        all_text = terminal_result_text(&all_tool_records);
+    }
     Ok(AgentCompletionResult {
         text: all_text,
         usage: last_usage,
@@ -2348,6 +2385,13 @@ where
             });
             let mut rec = execute_tool(state, chat_id, tc, cancel.clone()).await;
             rec.id = step_id;
+            if chat_mode == "terminal" && rec.ok {
+                match tc.name.as_str() {
+                    "run_command" => crate::terminal::remember_command(state, chat_id, &tc.arguments),
+                    "write_file" => crate::terminal::mark_unreplayable(state, chat_id),
+                    _ => {}
+                }
+            }
             on_tool(AgentToolEvent::Finished(rec.clone()));
             let out_limit = if tc.name == "use_skill" { 36_000 } else { 10_000 };
             let out_str = serialize_tool_output_for_llm(&rec.output, out_limit);
@@ -2360,8 +2404,15 @@ where
             all_tool_records.push(rec);
         }
         messages.push(json!({ "role": "user", "content": tool_result_blocks }));
+        // โหมดเทอร์มินัล: โมเดลสั่งคำสั่ง → รัน → แสดงผล แล้วจบเทิร์นทันที (ไม่เรียกโมเดลซ้ำเพื่อสรุป ประหยัดโทเคน)
+        if chat_mode == "terminal" {
+            break;
+        }
     }
 
+    if chat_mode == "terminal" && all_text.trim().is_empty() {
+        all_text = terminal_result_text(&all_tool_records);
+    }
     Ok(AgentCompletionResult {
         text: all_text,
         usage: last_usage,
@@ -2524,6 +2575,13 @@ where
             });
             let mut rec = execute_tool(state, chat_id, tc, cancel.clone()).await;
             rec.id = step_id;
+            if chat_mode == "terminal" && rec.ok {
+                match tc.name.as_str() {
+                    "run_command" => crate::terminal::remember_command(state, chat_id, &tc.arguments),
+                    "write_file" => crate::terminal::mark_unreplayable(state, chat_id),
+                    _ => {}
+                }
+            }
             on_tool(AgentToolEvent::Finished(rec.clone()));
             let out_limit = if tc.name == "use_skill" { 36_000 } else { 10_000 };
             let out_str = serialize_tool_output_for_llm(&rec.output, out_limit);
@@ -2533,8 +2591,15 @@ where
             }));
             all_tool_records.push(rec);
         }
+        // โหมดเทอร์มินัล: โมเดลสั่งคำสั่ง → รัน → แสดงผล แล้วจบเทิร์นทันที (ไม่เรียกโมเดลซ้ำเพื่อสรุป ประหยัดโทเคน)
+        if chat_mode == "terminal" {
+            break;
+        }
     }
 
+    if chat_mode == "terminal" && all_text.trim().is_empty() {
+        all_text = terminal_result_text(&all_tool_records);
+    }
     Ok(AgentCompletionResult {
         text: all_text,
         usage: None,
@@ -2777,9 +2842,9 @@ mod local_budget_tests {
 
         let term = names("terminal", false);
         assert!(term.iter().any(|n| n == "run_command"));
-        assert!(term.iter().any(|n| n == "web_search"));
-        assert!(term.iter().any(|n| n == "use_skill"));
-        assert!(term.iter().any(|n| n == "list_skills"));
+        assert!(term.iter().any(|n| n == "write_file"));
+        // โหมดเทอร์มินัลใช้ชุดขั้นต่ำ ไม่มีเครื่องมือเว็บ/สกิล
+        assert!(!term.iter().any(|n| n == "web_search" || n == "use_skill"));
         assert!(!term.iter().any(|n| n == "get_session_info"));
 
         for mode in ["roblox", "normal", ""] {

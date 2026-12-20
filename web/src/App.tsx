@@ -185,6 +185,25 @@ export function App() {
   const [editingQueueId, setEditingQueueId] = React.useState<string | null>(null);
   const [editingQueueText, setEditingQueueText] = React.useState('');
   const [banner, setBanner] = React.useState<{ kind: string; message: string } | null>(null);
+  // เทอร์มินัล: true = ไม่ใช้ AI (ทุกข้อความที่พิมพ์รันเป็นคำสั่งตรงๆ) — จำค่าไว้ในเครื่อง
+  const [terminalNoAi, setTerminalNoAi] = React.useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('rbx_terminal_no_ai') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleTerminalNoAi = () => {
+    setTerminalNoAi((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('rbx_terminal_no_ai', next ? '1' : '0');
+      } catch {
+        // เก็บค่าไม่ได้ก็ใช้ชั่วคราวในหน้านี้
+      }
+      return next;
+    });
+  };
 
   // Settings modal
   const [settingsOpen, setSettingsOpen] = React.useState(false);
@@ -920,6 +939,70 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
       setSlashDismissed(false);
     }
     setBanner(null);
+
+    // เทอร์มินัล: !forget all = ลบความจำคำสั่งทั้งหมด, !forget <ข้อความที่เคยสั่ง> = ลบเฉพาะรายการนั้น
+    if (isTerminalChat && toSend.length === 0 && /^!forget(\s|$)/i.test(content)) {
+      const arg = content.slice(7).trim();
+      if (!arg) {
+        setBanner({ kind: 'info', message: 'ใช้: !forget all  หรือ  !forget <ข้อความที่เคยสั่ง>' });
+        return;
+      }
+      try {
+        const r = await apiFetch<{ removed: number }>(
+          `/api/chats/${encodeURIComponent(activeChatId)}/terminal/forget`,
+          { method: 'POST', body: JSON.stringify({ text: arg.toLowerCase() === 'all' ? null : arg }) }
+        );
+        setBanner({ kind: 'info', message: r.removed > 0 ? `ลบความจำคำสั่งแล้ว ${r.removed} รายการ` : 'ไม่พบรายการที่จะลบ' });
+      } catch (e) {
+        setBanner({ kind: 'error', message: `ลบความจำไม่สำเร็จ: ${String(e)}` });
+      }
+      return;
+    }
+
+    // เทอร์มินัล: พิมพ์ !คำสั่ง (หรือเปิดโหมด "ไม่ใช้ AI" แล้วพิมพ์คำสั่งตรงๆ) เพื่อรันโดยไม่เรียก AI
+    // ในโหมดไม่ใช้ AI ข้อความที่ขึ้นต้นด้วย / ยังเป็นคำสั่งลัดของแอป — ถ้าจะรัน /path/... ให้นำหน้าด้วย !
+    const directCommand =
+      isTerminalChat && toSend.length === 0
+        ? content.startsWith('!')
+          ? content.slice(1).trim()
+          : terminalNoAi && !content.startsWith('/')
+          ? content.trim()
+          : ''
+        : '';
+    if (directCommand) {
+      try {
+        await apiFetch(`/api/chats/${encodeURIComponent(activeChatId)}/terminal/exec`, {
+          method: 'POST',
+          body: JSON.stringify({ command: directCommand }),
+        });
+      } catch (e) {
+        setBanner({ kind: 'error', message: `รันคำสั่งไม่สำเร็จ: ${String(e)}` });
+        if (overrideText === undefined) updateInput(content);
+      }
+      return;
+    }
+
+    // เทอร์มินัล: ถ้าเคยสั่งข้อความนี้สำเร็จแล้ว (อยู่ในความจำคำสั่ง) ให้รันจากความจำเลย ไม่เรียก AI
+    if (
+      isTerminalChat &&
+      toSend.length === 0 &&
+      !content.startsWith('/') &&
+      !activeGenerating &&
+      !dispatchingChatsRef.current.has(activeChatId)
+    ) {
+      try {
+        const r = await apiFetch<{ hit?: boolean; stale?: boolean }>(
+          `/api/chats/${encodeURIComponent(activeChatId)}/terminal/ask`,
+          { method: 'POST', body: JSON.stringify({ text: content }) }
+        );
+        if (r.hit) return;
+        if (r.stale) {
+          setBanner({ kind: 'info', message: 'คำสั่งที่จำไว้ใช้ไม่ได้แล้ว (ลบความจำนี้แล้ว) — ให้ AI คิดใหม่' });
+        }
+      } catch {
+        // ถามความจำไม่ได้ → ส่งให้ AI ตามปกติ
+      }
+    }
 
     // Handle built-in slash commands directly when idle
     if (toSend.length === 0 && !activeGenerating && !dispatchingChatsRef.current.has(activeChatId)) {
@@ -1939,7 +2022,9 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                       }
                     }}
                     placeholder={
-                      isMobile
+                      isTerminalChat && terminalNoAi
+                        ? 'ไม่ใช้ AI — พิมพ์คำสั่งเชลล์แล้วกด Enter (เช่น git status)'
+                        : isMobile
                         ? activeGenerating
                           ? 'AI กำลังทำงาน — พิมพ์เพื่อต่อคิวส่งอัตโนมัติ...'
                           : 'สั่ง AI หรือพิมพ์ / เลือกสกิล...'
@@ -1988,6 +2073,26 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
 
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2 text-[10.5px] text-[var(--faint)]">
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {isTerminalChat && (
+                      <button
+                        type="button"
+                        onClick={toggleTerminalNoAi}
+                        aria-pressed={terminalNoAi}
+                        title={
+                          terminalNoAi
+                            ? 'ตอนนี้: ไม่ใช้ AI — ทุกข้อความรันเป็นคำสั่งตรงๆ (แตะเพื่อกลับไปใช้ AI)'
+                            : 'ตอนนี้: ใช้ AI — AI สั่งคำสั่งให้ (แตะเพื่อสลับเป็นไม่ใช้ AI ประหยัดโทเคน)'
+                        }
+                        className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors ${
+                          terminalNoAi
+                            ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                            : 'border-[var(--line-strong)] bg-[var(--panel)] text-[var(--muted)] hover:border-sky-500/40 hover:text-sky-300'
+                        }`}
+                      >
+                        {terminalNoAi ? <Terminal className="size-3" /> : <Sparkles className="size-3" />}
+                        <span>{terminalNoAi ? 'ไม่ใช้ AI' : 'ใช้ AI'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handleOpenSlashPalette}
