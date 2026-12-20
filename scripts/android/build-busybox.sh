@@ -25,7 +25,7 @@ set_cfg() { # set_cfg KEY VALUE(with quotes if string)
 }
 set_cfg CROSS_COMPILER_PREFIX '""'
 set_cfg SYSROOT '""'
-set_cfg EXTRA_CFLAGS '"-DANDROID -D__ANDROID__ -DSK_RELEASE -fno-short-enums -Wno-error"'
+set_cfg EXTRA_CFLAGS '"-DANDROID -D__ANDROID__ -DSK_RELEASE -fno-short-enums -Wno-error -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -Wno-int-conversion"'
 set_cfg EXTRA_LDFLAGS '"-static"'
 set_cfg STATIC y
 # ฟีเจอร์ที่ bionic ไม่มี/ไม่จำเป็น
@@ -33,10 +33,18 @@ for k in SELINUX FEATURE_UTMP FEATURE_WTMP; do
   sed -i "/^CONFIG_$k=/d;/^# CONFIG_$k is not set/d" .config
   echo "# CONFIG_$k is not set" >> .config
 done
+set +o pipefail
 yes "" | make oldconfig HOSTCC=gcc >/dev/null
+set -o pipefail
 
-make -j"$(nproc)" HOSTCC=gcc CC="$CC" AR="$BIN/llvm-ar" NM="$BIN/llvm-nm" \
-  STRIP="$BIN/llvm-strip" LD="$BIN/ld.lld" ARCH=arm64 busybox
+if ! make -j"$(nproc)" HOSTCC=gcc CC="$CC" AR="$BIN/llvm-ar" NM="$BIN/llvm-nm" \
+  STRIP="$BIN/llvm-strip" LD="$BIN/ld.lld" ARCH=arm64 busybox >"$work/make.log" 2>&1; then
+  tail -n 60 "$work/make.log"
+  # ข้อความสั้นๆ ให้ขึ้นในหน้าสรุปของ run (ไม่ต้องเปิด log)
+  summary="$(grep -E 'error:|undefined reference|fatal error|No such file|\*\*\*' "$work/make.log" | head -n 6 | tr '\n' ' ' | tr -d '\r' | cut -c1-1200)"
+  echo "::error title=busybox build failed::${summary:-see log}"
+  exit 1
+fi
 
 "$BIN/llvm-strip" busybox
 mkdir -p "$OUT"
