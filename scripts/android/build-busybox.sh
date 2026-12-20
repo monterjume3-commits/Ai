@@ -36,7 +36,8 @@ done
 sed -i '/^CONFIG_FEATURE_SH_IS_NONE=y/d' .config
 echo "# CONFIG_FEATURE_SH_IS_NONE is not set" >> .config
 # ฟีเจอร์ที่ bionic ไม่มี/ไม่จำเป็น
-for k in SELINUX FEATURE_UTMP FEATURE_WTMP; do
+# tc (traffic control) ใช้ macro ของ kernel header ที่ bionic ไม่มี (networking/tc.c ไม่ผ่านการคอมไพล์)
+for k in SELINUX FEATURE_UTMP FEATURE_WTMP TC FEATURE_TC_INGRESS; do
   sed -i "/^CONFIG_$k=/d;/^# CONFIG_$k is not set/d" .config
   echo "# CONFIG_$k is not set" >> .config
 done
@@ -44,11 +45,14 @@ set +o pipefail
 yes "" | make oldconfig HOSTCC=gcc >/dev/null
 set -o pipefail
 
-if ! make -j"$(nproc)" HOSTCC=gcc CC="$CC" AR="$BIN/llvm-ar" NM="$BIN/llvm-nm" \
+if ! make -k -j"$(nproc)" HOSTCC=gcc CC="$CC" AR="$BIN/llvm-ar" NM="$BIN/llvm-nm" \
   STRIP="$BIN/llvm-strip" LD="$BIN/ld.lld" ARCH=arm64 busybox >"$work/make.log" 2>&1; then
   tail -n 60 "$work/make.log"
   # ข้อความสั้นๆ ให้ขึ้นในหน้าสรุปของ run (ไม่ต้องเปิด log)
-  summary="$(grep -E 'error:|undefined reference|fatal error|No such file|\*\*\*' "$work/make.log" | head -n 6 | tr '\n' ' ' | tr -d '\r' | cut -c1-1200)"
+  # make -k ทำต่อหลังเจอ error จึงรวมไฟล์ที่พังทั้งหมดได้ในรอบเดียว
+  files="$(grep -E 'error:' "$work/make.log" | sed 's/:[0-9]*:[0-9]*:.*//' | sort -u | tr '\n' ' ')"
+  first="$(grep -E 'error:|undefined reference|fatal error|No such file' "$work/make.log" | head -n 4 | tr '\n' ' ' | tr -d '\r')"
+  summary="$(printf 'FILES: %s | %s' "$files" "$first" | cut -c1-1500)"
   echo "::error title=busybox build failed::${summary:-see log}"
   exit 1
 fi
