@@ -1933,13 +1933,20 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                 </div>
               )}
 
-              <div className="no-scrollbar -mx-1 mb-2 flex gap-2 overflow-x-auto px-1 md:hidden">
+              <div
+                className={cn(
+                  'mb-2 md:hidden',
+                  detail && detail.messages.length === 0 && !activeGenerating
+                    ? 'grid grid-cols-2 gap-2'
+                    : 'no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pr-6 [mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]'
+                )}
+              >
                 {(isTerminalChat ? TERMINAL_QUICK_CHIPS : QUICK_CHIPS).map((chip) => (
                   <button
                     key={chip.label}
                     type="button"
                     onClick={() => handleSend(chip.prompt)}
-                    className="shrink-0 rounded-full border border-[var(--line-strong)] bg-[var(--card)] px-3 py-1.5 text-xs text-[var(--muted)] active:bg-[var(--panel-subtle)]"
+                    className="shrink-0 truncate rounded-full border border-[var(--line-strong)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--muted)] active:bg-[var(--panel-subtle)]"
                   >
                     {chip.label}
                   </button>
@@ -1990,7 +1997,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                   </div>
                 )}
 
-                <div className="flex items-end gap-2.5">
+                <div className="flex items-center gap-2 md:items-end md:gap-2.5">
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -2075,13 +2082,13 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                         ? 'ไม่ใช้ AI — พิมพ์คำสั่งเชลล์แล้วกด Enter (เช่น git status)'
                         : isMobile
                         ? activeGenerating
-                          ? 'AI กำลังทำงาน — พิมพ์เพื่อต่อคิวส่งอัตโนมัติ...'
-                          : 'สั่ง AI หรือพิมพ์ / เลือกสกิล...'
+                          ? 'AI กำลังทำงาน — พิมพ์เพื่อต่อคิว...'
+                          : 'สั่ง AI หรือพิมพ์ / เลือกสกิล'
                         : activeGenerating
                         ? 'AI กำลังทำงาน — พิมพ์แล้วกด Enter เพื่อต่อคิวส่งอัตโนมัติ (พิมพ์ / เลือกสกิลได้)...'
                         : 'สั่ง AI หรือพิมพ์ / เพื่อเลือกสกิล (/grill-me, /compact, /ponytail...) — แนบ .lua หรือแปะรูปได้'
                     }
-                    className="max-h-36 min-h-[44px] flex-1 resize-none bg-transparent py-1.5 text-sm text-[var(--text)] placeholder:text-[var(--faint)] focus:outline-none"
+                    className="max-h-36 min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--faint)] placeholder:text-[13px] focus:outline-none max-md:min-h-[48px]"
                   />
 
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -2130,7 +2137,7 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                     />
                   </div>
                 )}
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2 text-[10.5px] text-[var(--faint)]">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-2.5 text-[10.5px] text-[var(--faint)] max-md:pb-0.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {isTerminalChat && (
                       <div className="relative">
@@ -2189,10 +2196,10 @@ async function fileToOptimizedImageDataUrl(file: File): Promise<{ dataUrl: strin
                       type="button"
                       onClick={handleOpenSlashPalette}
                       title="เปิดเมนูคำสั่งลัด / และเลือกสกิล (/grill-me, /compact ฯลฯ)"
-                      className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--line-strong)] bg-[var(--panel)] px-2.5 font-mono text-[11px] font-medium text-[var(--muted)] transition-colors hover:border-sky-500/40 hover:bg-sky-500/10 hover:text-sky-300"
+                      className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--line-strong)] bg-[var(--panel)] px-2.5 font-mono text-[11px] font-medium text-[var(--muted)] max-md:w-8 max-md:justify-center max-md:px-0 transition-colors hover:border-sky-500/40 hover:bg-sky-500/10 hover:text-sky-300"
                     >
                       <Slash className="size-3" />
-                      <span>คำสั่ง</span>
+                      <span className="max-md:sr-only">คำสั่ง</span>
                     </button>
                     <SkillPicker
                       skills={skills}
